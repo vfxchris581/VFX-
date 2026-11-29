@@ -77,9 +77,20 @@ struct Emitter {
         if (Cd && Cd->tuple != 3) Cd = nullptr;
     }
 
+    // The points and weights of the last sample, so the same spot can be found on the emitter's previous frame.
+    mutable int lastPt[3] = {-1, -1, -1};
+    mutable float lastW[3] = {0, 0, 0};
+    Vec3 atLast(const Geometry& other) const {
+        Vec3 p(0);
+        for (int k = 0; k < 3; ++k)
+            if (lastPt[k] >= 0) p += other.P[size_t(lastPt[k])] * lastW[k];
+        return p;
+    }
+
     // Returns false if there is nothing to emit from.
     bool sample(uint32_t seed, Vec3& P, Vec3& nrm, Vec3& vel, Vec3& col, bool& hasCol) const {
         nrm = Vec3(0, 1, 0); vel = Vec3(0); hasCol = false;
+        lastPt[0] = lastPt[1] = lastPt[2] = -1;
         if (!geo || geo->numPoints() == 0) { P = Vec3(0); return true; }
         if (!tris.empty()) {
             double r = double(hashRandom(seed)) * area;
@@ -90,6 +101,7 @@ struct Emitter {
             if (u + w > 1) { u = 1 - u; w = 1 - w; }
             float s = 1 - u - w;
             P = geo->P[size_t(t.a)] * s + geo->P[size_t(t.b)] * u + geo->P[size_t(t.c)] * w;
+            lastPt[0] = t.a; lastPt[1] = t.b; lastPt[2] = t.c; lastW[0] = s; lastW[1] = u; lastW[2] = w;
             if (N) nrm = normalize(N->getV(size_t(t.a)) * s + N->getV(size_t(t.b)) * u + N->getV(size_t(t.c)) * w);
             else nrm = geo->primNormal(t.prim);
             if (v) vel = v->getV(size_t(t.a)) * s + v->getV(size_t(t.b)) * u + v->getV(size_t(t.c)) * w;
@@ -98,6 +110,7 @@ struct Emitter {
         }
         size_t i = std::min(geo->numPoints() - 1, size_t(hashRandom(seed) * float(geo->numPoints())));
         P = geo->P[i];
+        lastPt[0] = int(i); lastW[0] = 1;
         if (N) nrm = N->getV(i);
         if (v) vel = v->getV(i);
         if (Cd) { col = Cd->getV(i); hasCol = true; }
@@ -165,17 +178,25 @@ void cookPopSolver(CookContext& c) {
 
     const float fps = c.fps();
     const bool animatedEmitter = c.inputIsAnimated(0);
-    Geometry emitGeo;
+    Geometry emitGeo, prevEmitGeo;
     Emitter emitter;
-    bool emitterBuilt = false;
+    bool emitterBuilt = false, hasPrevEmit = false;
     const uint32_t seed = uint32_t(c.i("seed")) * 9781u + 77u;
 
     for (int k = have + 1; k <= frame; ++k) {
         c.setEvalFrame(float(k));
         // emitter geometry for this frame
         if (!emitterBuilt || animatedEmitter) {
+            // a moving emitter: remember where it was on the previous frame, so births can be spread
+            // along its path (otherwise a fast emitter leaves a string of separate puffs, one per frame)
+            if (animatedEmitter) {
+                if (emitterBuilt) prevEmitGeo = std::move(emitGeo);
+                else c.inputAtFrame(0, float(k - 1), prevEmitGeo);
+                hasPrevEmit = true;
+            }
             if (k == frame || !animatedEmitter) emitGeo = c.input(0);
             else c.inputAtFrame(0, float(k), emitGeo);
+            hasPrevEmit = hasPrevEmit && prevEmitGeo.numPoints() == emitGeo.numPoints();
             emitter.build(emitGeo);
             emitterBuilt = true;
         }
@@ -232,9 +253,14 @@ void cookPopSolver(CookContext& c) {
                 Vec3 P, n, ev, col;
                 bool hasCol = false;
                 emitter.sample(s, P, n, ev, col, hasCol);
-                Vec3 vel = initVel + n * alongN + randomInSphere(s + 4) * velVar + ev * inherit;
-                // distribute births across the frame so fast emitters don't band
+                // distribute births across the frame so fast emitters don't band: a particle born a fraction
+                // `sub` of a frame early starts where the emitter was then and has already moved that long
                 float sub = hashRandom(s + 8);
+                if (hasPrevEmit) {
+                    const Vec3 Pprev = emitter.atLast(prevEmitGeo);
+                    P = lerp(P, Pprev, sub);
+                }
+                Vec3 vel = initVel + n * alongN + randomInSphere(s + 4) * velVar + ev * inherit;
                 g.P[i] = P + vel * (dtFrame * sub);
                 av.setV(i, vel);
                 aage.setF(i, 0);

@@ -17,6 +17,7 @@ Phases 8 to 14: installers and releases, packed primitives and instancing, rigid
 
 ### Fixes (Phase 14)
 
+- POP Solver: births from a moving emitter are spread along the path it moved during the frame, so a fast emitter leaves a continuous trail instead of a string of separate puffs, one per frame.
 - Loading a scene that wires more inputs into a node than it has (for example a ninth input into a Merge) used to drop those connections silently; it now warns which ones were not connected.
 
 ### Sequence Player

@@ -4190,6 +4190,29 @@ TEST(load_reports_dropped_inputs) {
     CHECK(warn.find("b8") != std::string::npos && warn.find("b9") != std::string::npos && warn.find("at most 8") != std::string::npos);
 }
 
+
+TEST(pop_subframe_emission) {
+    // a small emitter moving 1 m per frame: births are spread along its path, not left in one clump per frame
+    Graph g;
+    Node* sp = g.createNode("sphere");
+    for (int k = 0; k < 3; ++k) sp->parm("rad")->val[k] = 0.05f;
+    sp->parm("t")->expr[0] = "$F";
+    Node* p = g.createNode("popsolver");
+    g.connect(sp, p, 0);
+    p->parm("rate")->val[0] = 2400; p->parm("speedn")->val[0] = 0; p->parm("velvar")->val[0] = 0;
+    p->parm("gravity")->val[1] = 0; p->parm("drag")->val[0] = 0; p->parm("ground")->val[0] = 0; p->parm("life")->val[0] = 5;
+    g.frame = 10; g.cook(p);
+    CHECK(p->error().empty());
+    std::vector<float> xs;
+    for (auto& q : p->geometry().P) xs.push_back(q.x);
+    std::sort(xs.begin(), xs.end());
+    float gap = 0;
+    for (size_t i = 1; i < xs.size(); ++i)
+        if (xs[i] > 2.5f && xs[i] < 9.5f) gap = std::max(gap, xs[i] - xs[i - 1]);
+    CHECK(xs.size() > 800);
+    CHECK(gap < 0.2f); // was about 0.9: a puff per frame, 1 m apart
+}
+
 int main() {
     for (auto& t : tests()) {
         int before = g_failed;
