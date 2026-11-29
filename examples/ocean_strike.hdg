@@ -1,0 +1,1413 @@
+{
+  "format": "hd-graph",
+  "version": 1,
+  "fps": 24,
+  "frame": 1,
+  "range": [
+    1,
+    150
+  ],
+  "display": "OUT",
+  "render": {
+    "width": 1280,
+    "height": 720,
+    "samples": 48,
+    "bounces": 3,
+    "sunAzimuth": 215,
+    "sunElevation": 9,
+    "sunIntensity": 1.6,
+    "skyIntensity": 0.55,
+    "exposure": 1,
+    "ground": false,
+    "groundY": 0,
+    "dof": false,
+    "motionBlur": false,
+    "denoise": true,
+    "cameraNode": "shotcam"
+  },
+  "nodes": [
+    {
+      "type": "ocean",
+      "name": "ocean",
+      "x": 0,
+      "y": 0,
+      "parms": {
+        "gridsize": 70,
+        "gridres": 260,
+        "windspeed": 7,
+        "winddir": 30,
+        "amplitude": 0.6,
+        "chop": 0.6
+      },
+      "inputs": []
+    },
+    {
+      "type": "color",
+      "name": "sea_color",
+      "x": 0,
+      "y": 70,
+      "parms": {
+        "color": [
+          0.05,
+          0.14,
+          0.2
+        ]
+      },
+      "inputs": [
+        "ocean"
+      ]
+    },
+    {
+      "type": "attribwrangle",
+      "name": "shockwaves",
+      "x": 0,
+      "y": 140,
+      "parms": {
+        "snippet": "// Shockwaves and foam from each impact: a dome of water thrown up, then rings racing outward.\nfloat lift = 0;\nfloat foam = 0;\nfor (int i = 0; i < 3; i++) {\n    vector c = set(-5, 0, -3); float f0 = 36; float s = 1;\n    if (i == 1) { c = set(4.5, 0, 0.5); f0 = 64; s = 0.9; }\n    if (i == 2) { c = set(0, 0, -9); f0 = 92; s = 1.4; }\n    float t = (@Frame - f0) / 24.0;          // seconds since this impact\n    if (t > 0) {\n        float r = distance(set(@P.x, 0, @P.z), c);\n        float front = r - 6.5 * t;            // the ring travels out at 6.5 m/s\n        float env = s * exp(-t * 0.7) / (1 + r * 0.2);\n        lift += env * 0.45 * cos(front * 1.9) * exp(-front * front * 0.06);\n        if (t < 0.5) lift += s * 1.0 * sin(t / 0.5 * 3.14159) * exp(-r * r * 0.6);    // the dome of water thrown up\n        foam += s * exp(-t * 0.35) * exp(-front * front * 0.4) / (1 + r * 0.1);\n        foam += s * exp(-t * 0.25) * exp(-r * r * 0.12);         // churned water at the centre\n    }\n}\n@P.y += lift;\n@Cd = lerp(@Cd, set(0.42, 0.46, 0.47), clamp(foam, 0, 0.7));"
+      },
+      "inputs": [
+        "sea_color"
+      ]
+    },
+    {
+      "type": "material",
+      "name": "water",
+      "x": 0,
+      "y": 210,
+      "parms": {
+        "rough": 0.08,
+        "spec": 0.5
+      },
+      "inputs": [
+        "shockwaves"
+      ]
+    },
+    {
+      "type": "sphere",
+      "name": "fireball_a",
+      "x": 300,
+      "y": 0,
+      "parms": {
+        "rad": [
+          0.55,
+          0.55,
+          0.55
+        ],
+        "rows": 12,
+        "cols": 20,
+        "t.expr": [
+          "lerp(-27, -5, pow(clamp(($F - 14) / 22.0, 0, 1), 1.6))",
+          "lerp(24, 0.3, pow(clamp(($F - 14) / 22.0, 0, 1), 1.6))",
+          "lerp(-19, -3, pow(clamp(($F - 14) / 22.0, 0, 1), 1.6))"
+        ],
+        "scale.expr": [
+          "($F >= 14) * ($F < 36)"
+        ],
+        "t": 0,
+        "scale": 0
+      },
+      "inputs": []
+    },
+    {
+      "type": "material",
+      "name": "fireball_glow_a",
+      "x": 300,
+      "y": 70,
+      "parms": {
+        "setcolor": 1,
+        "color": [
+          1,
+          0.55,
+          0.18
+        ],
+        "emit": 9
+      },
+      "inputs": [
+        "fireball_a"
+      ]
+    },
+    {
+      "type": "popsolver",
+      "name": "trail_a",
+      "x": 480,
+      "y": 70,
+      "parms": {
+        "startframe": 14,
+        "rate.expr": [
+          "($F < 36) * 14000"
+        ],
+        "life": 0.6,
+        "lifevar": 0.5,
+        "speedn": 0.6,
+        "velvar": 0.8,
+        "inheritv": 0.15,
+        "gravity": [
+          0,
+          1.5,
+          0
+        ],
+        "drag": 1.2,
+        "turb": 2,
+        "turbfreq": 1.2,
+        "ground": 0,
+        "pscale": 0.035,
+        "pscalevar": 0.5,
+        "pscaleend": 0.2,
+        "colorlife": 1,
+        "color": [
+          1,
+          0.7,
+          0.3
+        ],
+        "color2": [
+          0.5,
+          0.06,
+          0.02
+        ],
+        "rate": 0
+      },
+      "inputs": [
+        "fireball_a"
+      ]
+    },
+    {
+      "type": "material",
+      "name": "trail_glow_a",
+      "x": 480,
+      "y": 140,
+      "parms": {
+        "class": 1,
+        "setcolor": 0,
+        "emit": 6
+      },
+      "inputs": [
+        "trail_a"
+      ]
+    },
+    {
+      "type": "sphere",
+      "name": "blast_shape_a",
+      "x": 300,
+      "y": 140,
+      "parms": {
+        "rad": [
+          1.0,
+          0.7,
+          1.0
+        ],
+        "t": [
+          -5.0,
+          0.6,
+          -3.0
+        ],
+        "rows": 20,
+        "cols": 30
+      },
+      "inputs": []
+    },
+    {
+      "type": "mountain",
+      "name": "blast_source_a",
+      "x": 300,
+      "y": 210,
+      "parms": {
+        "height": 0.7,
+        "elementsize": 0.6,
+        "offset": [
+          0.0,
+          0,
+          0
+        ]
+      },
+      "inputs": [
+        "blast_shape_a"
+      ]
+    },
+    {
+      "type": "pyrosolver",
+      "name": "explosion_a",
+      "x": 300,
+      "y": 280,
+      "parms": {
+        "startframe": 36,
+        "emitend": 40,
+        "center": [
+          -5.0,
+          4.3,
+          -3.0
+        ],
+        "size": [
+          7.0,
+          9.0,
+          7.0
+        ],
+        "voxelsize": 0.13,
+        "sourcedensity": 2.0,
+        "sourcetemp": 3,
+        "sourcevel": [
+          0,
+          9,
+          0
+        ],
+        "buoyancy": 7,
+        "weight": 0.8,
+        "dissipation": 0.22,
+        "cooling": 3.0,
+        "vorticity": 7,
+        "turb": 3.0,
+        "turbfreq": 1.6,
+        "turbspeed": 1.0,
+        "ground": 1,
+        "color": [
+          0.13,
+          0.115,
+          0.1
+        ],
+        "rdensity": 2.6,
+        "fire": 1.5
+      },
+      "inputs": [
+        "blast_source_a"
+      ]
+    },
+    {
+      "type": "sphere",
+      "name": "spray_source_a",
+      "x": 480,
+      "y": 210,
+      "parms": {
+        "rad": [
+          1.3,
+          0.2,
+          1.3
+        ],
+        "t": [
+          -5.0,
+          0.1,
+          -3.0
+        ]
+      },
+      "inputs": []
+    },
+    {
+      "type": "popsolver",
+      "name": "spray_a",
+      "x": 480,
+      "y": 280,
+      "parms": {
+        "startframe": 36,
+        "emission": 1,
+        "rate": 16000,
+        "life": 2.6,
+        "lifevar": 0.4,
+        "vel": [
+          0,
+          10.0,
+          0
+        ],
+        "speedn": 1.5,
+        "velvar": 3.5,
+        "inheritv": 0,
+        "gravity": [
+          0,
+          -9.81,
+          0
+        ],
+        "drag": 0.9,
+        "ground": 1,
+        "groundy": -0.3,
+        "behavior": 2,
+        "pscale": 0.014,
+        "pscalevar": 0.6,
+        "pscaleend": 0.5,
+        "colorlife": 1,
+        "color": [
+          0.75,
+          0.78,
+          0.8
+        ],
+        "color2": [
+          0.45,
+          0.5,
+          0.53
+        ]
+      },
+      "inputs": [
+        "spray_source_a"
+      ]
+    },
+    {
+      "type": "material",
+      "name": "spray_mist_a",
+      "x": 480,
+      "y": 350,
+      "parms": {
+        "class": 1,
+        "rough": 0.3,
+        "emit": 0.08
+      },
+      "inputs": [
+        "spray_a"
+      ]
+    },
+    {
+      "type": "pointlight",
+      "name": "flash_a",
+      "x": 660,
+      "y": 210,
+      "parms": {
+        "t": [
+          -5.0,
+          2.5,
+          -3.0
+        ],
+        "light_color": [
+          1,
+          0.58,
+          0.25
+        ],
+        "radius": 0.8,
+        "light_intensity.keys": [
+          [
+            [
+              35.0,
+              0.0,
+              1
+            ],
+            [
+              37.0,
+              2600.0,
+              0
+            ],
+            [
+              44.0,
+              900.0,
+              0
+            ],
+            [
+              76.0,
+              160.0,
+              0
+            ],
+            [
+              150.0,
+              60.0,
+              0
+            ]
+          ]
+        ],
+        "light_intensity": 0
+      },
+      "inputs": []
+    },
+    {
+      "type": "merge",
+      "name": "impact_a",
+      "x": 390,
+      "y": 420,
+      "parms": {},
+      "inputs": [
+        "fireball_glow_a",
+        "trail_glow_a",
+        "explosion_a",
+        "spray_mist_a"
+      ]
+    },
+    {
+      "type": "sphere",
+      "name": "fireball_b",
+      "x": 820,
+      "y": 0,
+      "parms": {
+        "rad": [
+          0.49500000000000005,
+          0.49500000000000005,
+          0.49500000000000005
+        ],
+        "rows": 12,
+        "cols": 20,
+        "t.expr": [
+          "lerp(-17.5, 4.5, pow(clamp(($F - 42) / 22.0, 0, 1), 1.6))",
+          "lerp(24, 0.3, pow(clamp(($F - 42) / 22.0, 0, 1), 1.6))",
+          "lerp(-15.5, 0.5, pow(clamp(($F - 42) / 22.0, 0, 1), 1.6))"
+        ],
+        "scale.expr": [
+          "($F >= 42) * ($F < 64)"
+        ],
+        "t": 0,
+        "scale": 0
+      },
+      "inputs": []
+    },
+    {
+      "type": "material",
+      "name": "fireball_glow_b",
+      "x": 820,
+      "y": 70,
+      "parms": {
+        "setcolor": 1,
+        "color": [
+          1,
+          0.55,
+          0.18
+        ],
+        "emit": 9
+      },
+      "inputs": [
+        "fireball_b"
+      ]
+    },
+    {
+      "type": "popsolver",
+      "name": "trail_b",
+      "x": 1000,
+      "y": 70,
+      "parms": {
+        "startframe": 42,
+        "rate.expr": [
+          "($F < 64) * 14000"
+        ],
+        "life": 0.6,
+        "lifevar": 0.5,
+        "speedn": 0.6,
+        "velvar": 0.8,
+        "inheritv": 0.15,
+        "gravity": [
+          0,
+          1.5,
+          0
+        ],
+        "drag": 1.2,
+        "turb": 2,
+        "turbfreq": 1.2,
+        "ground": 0,
+        "pscale": 0.03150000000000001,
+        "pscalevar": 0.5,
+        "pscaleend": 0.2,
+        "colorlife": 1,
+        "color": [
+          1,
+          0.7,
+          0.3
+        ],
+        "color2": [
+          0.5,
+          0.06,
+          0.02
+        ],
+        "rate": 0
+      },
+      "inputs": [
+        "fireball_b"
+      ]
+    },
+    {
+      "type": "material",
+      "name": "trail_glow_b",
+      "x": 1000,
+      "y": 140,
+      "parms": {
+        "class": 1,
+        "setcolor": 0,
+        "emit": 6
+      },
+      "inputs": [
+        "trail_b"
+      ]
+    },
+    {
+      "type": "sphere",
+      "name": "blast_shape_b",
+      "x": 820,
+      "y": 140,
+      "parms": {
+        "rad": [
+          0.9,
+          0.63,
+          0.9
+        ],
+        "t": [
+          4.5,
+          0.6,
+          0.5
+        ],
+        "rows": 20,
+        "cols": 30
+      },
+      "inputs": []
+    },
+    {
+      "type": "mountain",
+      "name": "blast_source_b",
+      "x": 820,
+      "y": 210,
+      "parms": {
+        "height": 0.63,
+        "elementsize": 0.6,
+        "offset": [
+          7.0,
+          0,
+          0
+        ]
+      },
+      "inputs": [
+        "blast_shape_b"
+      ]
+    },
+    {
+      "type": "pyrosolver",
+      "name": "explosion_b",
+      "x": 820,
+      "y": 280,
+      "parms": {
+        "startframe": 64,
+        "emitend": 68,
+        "center": [
+          4.5,
+          3.9,
+          0.5
+        ],
+        "size": [
+          6.3,
+          8.2,
+          6.3
+        ],
+        "voxelsize": 0.13,
+        "sourcedensity": 2.0,
+        "sourcetemp": 3,
+        "sourcevel": [
+          0,
+          9,
+          0
+        ],
+        "buoyancy": 7,
+        "weight": 0.8,
+        "dissipation": 0.22,
+        "cooling": 3.0,
+        "vorticity": 7,
+        "turb": 3.0,
+        "turbfreq": 1.6,
+        "turbspeed": 1.0,
+        "ground": 1,
+        "color": [
+          0.13,
+          0.115,
+          0.1
+        ],
+        "rdensity": 2.6,
+        "fire": 1.5
+      },
+      "inputs": [
+        "blast_source_b"
+      ]
+    },
+    {
+      "type": "sphere",
+      "name": "spray_source_b",
+      "x": 1000,
+      "y": 210,
+      "parms": {
+        "rad": [
+          1.1700000000000002,
+          0.18000000000000002,
+          1.1700000000000002
+        ],
+        "t": [
+          4.5,
+          0.1,
+          0.5
+        ]
+      },
+      "inputs": []
+    },
+    {
+      "type": "popsolver",
+      "name": "spray_b",
+      "x": 1000,
+      "y": 280,
+      "parms": {
+        "startframe": 64,
+        "emission": 1,
+        "rate": 14400,
+        "life": 2.6,
+        "lifevar": 0.4,
+        "vel": [
+          0,
+          9.0,
+          0
+        ],
+        "speedn": 1.35,
+        "velvar": 3.5,
+        "inheritv": 0,
+        "gravity": [
+          0,
+          -9.81,
+          0
+        ],
+        "drag": 0.9,
+        "ground": 1,
+        "groundy": -0.3,
+        "behavior": 2,
+        "pscale": 0.014,
+        "pscalevar": 0.6,
+        "pscaleend": 0.5,
+        "colorlife": 1,
+        "color": [
+          0.75,
+          0.78,
+          0.8
+        ],
+        "color2": [
+          0.45,
+          0.5,
+          0.53
+        ]
+      },
+      "inputs": [
+        "spray_source_b"
+      ]
+    },
+    {
+      "type": "material",
+      "name": "spray_mist_b",
+      "x": 1000,
+      "y": 350,
+      "parms": {
+        "class": 1,
+        "rough": 0.3,
+        "emit": 0.08
+      },
+      "inputs": [
+        "spray_b"
+      ]
+    },
+    {
+      "type": "pointlight",
+      "name": "flash_b",
+      "x": 1180,
+      "y": 210,
+      "parms": {
+        "t": [
+          4.5,
+          2.25,
+          0.5
+        ],
+        "light_color": [
+          1,
+          0.58,
+          0.25
+        ],
+        "radius": 0.8,
+        "light_intensity.keys": [
+          [
+            [
+              63.0,
+              0.0,
+              1
+            ],
+            [
+              65.0,
+              2340.0,
+              0
+            ],
+            [
+              72.0,
+              810.0,
+              0
+            ],
+            [
+              104.0,
+              144.0,
+              0
+            ],
+            [
+              150.0,
+              54.0,
+              0
+            ]
+          ]
+        ],
+        "light_intensity": 0
+      },
+      "inputs": []
+    },
+    {
+      "type": "merge",
+      "name": "impact_b",
+      "x": 910,
+      "y": 420,
+      "parms": {},
+      "inputs": [
+        "fireball_glow_b",
+        "trail_glow_b",
+        "explosion_b",
+        "spray_mist_b"
+      ]
+    },
+    {
+      "type": "sphere",
+      "name": "fireball_c",
+      "x": 1340,
+      "y": 0,
+      "parms": {
+        "rad": [
+          0.77,
+          0.77,
+          0.77
+        ],
+        "rows": 12,
+        "cols": 20,
+        "t.expr": [
+          "lerp(-22, 0, pow(clamp(($F - 70) / 22.0, 0, 1), 1.6))",
+          "lerp(24, 0.3, pow(clamp(($F - 70) / 22.0, 0, 1), 1.6))",
+          "lerp(-25, -9, pow(clamp(($F - 70) / 22.0, 0, 1), 1.6))"
+        ],
+        "scale.expr": [
+          "($F >= 70) * ($F < 92)"
+        ],
+        "t": 0,
+        "scale": 0
+      },
+      "inputs": []
+    },
+    {
+      "type": "material",
+      "name": "fireball_glow_c",
+      "x": 1340,
+      "y": 70,
+      "parms": {
+        "setcolor": 1,
+        "color": [
+          1,
+          0.55,
+          0.18
+        ],
+        "emit": 9
+      },
+      "inputs": [
+        "fireball_c"
+      ]
+    },
+    {
+      "type": "popsolver",
+      "name": "trail_c",
+      "x": 1520,
+      "y": 70,
+      "parms": {
+        "startframe": 70,
+        "rate.expr": [
+          "($F < 92) * 14000"
+        ],
+        "life": 0.6,
+        "lifevar": 0.5,
+        "speedn": 0.6,
+        "velvar": 0.8,
+        "inheritv": 0.15,
+        "gravity": [
+          0,
+          1.5,
+          0
+        ],
+        "drag": 1.2,
+        "turb": 2,
+        "turbfreq": 1.2,
+        "ground": 0,
+        "pscale": 0.049,
+        "pscalevar": 0.5,
+        "pscaleend": 0.2,
+        "colorlife": 1,
+        "color": [
+          1,
+          0.7,
+          0.3
+        ],
+        "color2": [
+          0.5,
+          0.06,
+          0.02
+        ],
+        "rate": 0
+      },
+      "inputs": [
+        "fireball_c"
+      ]
+    },
+    {
+      "type": "material",
+      "name": "trail_glow_c",
+      "x": 1520,
+      "y": 140,
+      "parms": {
+        "class": 1,
+        "setcolor": 0,
+        "emit": 6
+      },
+      "inputs": [
+        "trail_c"
+      ]
+    },
+    {
+      "type": "sphere",
+      "name": "blast_shape_c",
+      "x": 1340,
+      "y": 140,
+      "parms": {
+        "rad": [
+          1.4,
+          0.9799999999999999,
+          1.4
+        ],
+        "t": [
+          0.0,
+          0.6,
+          -9.0
+        ],
+        "rows": 20,
+        "cols": 30
+      },
+      "inputs": []
+    },
+    {
+      "type": "mountain",
+      "name": "blast_source_c",
+      "x": 1340,
+      "y": 210,
+      "parms": {
+        "height": 0.9799999999999999,
+        "elementsize": 0.6,
+        "offset": [
+          14.0,
+          0,
+          0
+        ]
+      },
+      "inputs": [
+        "blast_shape_c"
+      ]
+    },
+    {
+      "type": "pyrosolver",
+      "name": "explosion_c",
+      "x": 1340,
+      "y": 280,
+      "parms": {
+        "startframe": 92,
+        "emitend": 96,
+        "center": [
+          0.0,
+          5.8999999999999995,
+          -9.0
+        ],
+        "size": [
+          9.799999999999999,
+          12.2,
+          9.799999999999999
+        ],
+        "voxelsize": 0.13,
+        "sourcedensity": 2.0,
+        "sourcetemp": 3,
+        "sourcevel": [
+          0,
+          9,
+          0
+        ],
+        "buoyancy": 7,
+        "weight": 0.8,
+        "dissipation": 0.22,
+        "cooling": 3.0,
+        "vorticity": 7,
+        "turb": 3.0,
+        "turbfreq": 1.6,
+        "turbspeed": 1.0,
+        "ground": 1,
+        "color": [
+          0.13,
+          0.115,
+          0.1
+        ],
+        "rdensity": 2.6,
+        "fire": 1.5
+      },
+      "inputs": [
+        "blast_source_c"
+      ]
+    },
+    {
+      "type": "sphere",
+      "name": "spray_source_c",
+      "x": 1520,
+      "y": 210,
+      "parms": {
+        "rad": [
+          1.8199999999999998,
+          0.27999999999999997,
+          1.8199999999999998
+        ],
+        "t": [
+          0.0,
+          0.1,
+          -9.0
+        ]
+      },
+      "inputs": []
+    },
+    {
+      "type": "popsolver",
+      "name": "spray_c",
+      "x": 1520,
+      "y": 280,
+      "parms": {
+        "startframe": 92,
+        "emission": 1,
+        "rate": 22400,
+        "life": 2.6,
+        "lifevar": 0.4,
+        "vel": [
+          0,
+          14.0,
+          0
+        ],
+        "speedn": 2.0999999999999996,
+        "velvar": 3.5,
+        "inheritv": 0,
+        "gravity": [
+          0,
+          -9.81,
+          0
+        ],
+        "drag": 0.9,
+        "ground": 1,
+        "groundy": -0.3,
+        "behavior": 2,
+        "pscale": 0.014,
+        "pscalevar": 0.6,
+        "pscaleend": 0.5,
+        "colorlife": 1,
+        "color": [
+          0.75,
+          0.78,
+          0.8
+        ],
+        "color2": [
+          0.45,
+          0.5,
+          0.53
+        ]
+      },
+      "inputs": [
+        "spray_source_c"
+      ]
+    },
+    {
+      "type": "material",
+      "name": "spray_mist_c",
+      "x": 1520,
+      "y": 350,
+      "parms": {
+        "class": 1,
+        "rough": 0.3,
+        "emit": 0.08
+      },
+      "inputs": [
+        "spray_c"
+      ]
+    },
+    {
+      "type": "pointlight",
+      "name": "flash_c",
+      "x": 1700,
+      "y": 210,
+      "parms": {
+        "t": [
+          0.0,
+          3.5,
+          -9.0
+        ],
+        "light_color": [
+          1,
+          0.58,
+          0.25
+        ],
+        "radius": 0.8,
+        "light_intensity.keys": [
+          [
+            [
+              91.0,
+              0.0,
+              1
+            ],
+            [
+              93.0,
+              3639.9999999999995,
+              0
+            ],
+            [
+              100.0,
+              1260.0,
+              0
+            ],
+            [
+              132.0,
+              224.0,
+              0
+            ],
+            [
+              150.0,
+              84.0,
+              0
+            ]
+          ]
+        ],
+        "light_intensity": 0
+      },
+      "inputs": []
+    },
+    {
+      "type": "merge",
+      "name": "impact_c",
+      "x": 1430,
+      "y": 420,
+      "parms": {},
+      "inputs": [
+        "fireball_glow_c",
+        "trail_glow_c",
+        "explosion_c",
+        "spray_mist_c"
+      ]
+    },
+    {
+      "type": "merge",
+      "name": "OUT",
+      "x": 300,
+      "y": 520,
+      "parms": {},
+      "inputs": [
+        "water",
+        "impact_a",
+        "impact_b",
+        "impact_c"
+      ]
+    },
+    {
+      "type": "camera",
+      "name": "shotcam",
+      "x": -320,
+      "y": 0,
+      "parms": {
+        "t.keys": [
+          [
+            [
+              1.0,
+              11.0,
+              0
+            ],
+            [
+              34.0,
+              8.0,
+              0
+            ],
+            [
+              62.0,
+              5.5,
+              0
+            ],
+            [
+              90.0,
+              1.5,
+              0
+            ],
+            [
+              120.0,
+              -2.5,
+              0
+            ],
+            [
+              150.0,
+              -5.5,
+              0
+            ]
+          ],
+          [
+            [
+              1.0,
+              1.4,
+              0
+            ],
+            [
+              34.0,
+              1.2,
+              0
+            ],
+            [
+              62.0,
+              1.7,
+              0
+            ],
+            [
+              90.0,
+              2.3,
+              0
+            ],
+            [
+              120.0,
+              3.3,
+              0
+            ],
+            [
+              150.0,
+              4.6,
+              0
+            ]
+          ],
+          [
+            [
+              1.0,
+              17.0,
+              0
+            ],
+            [
+              34.0,
+              12.5,
+              0
+            ],
+            [
+              62.0,
+              11.0,
+              0
+            ],
+            [
+              90.0,
+              10.0,
+              0
+            ],
+            [
+              120.0,
+              10.5,
+              0
+            ],
+            [
+              150.0,
+              12.0,
+              0
+            ]
+          ]
+        ],
+        "lookat": 1,
+        "target.keys": [
+          [
+            [
+              1.0,
+              -6.0,
+              0
+            ],
+            [
+              30.0,
+              -5.0,
+              0
+            ],
+            [
+              58.0,
+              0.0,
+              0
+            ],
+            [
+              86.0,
+              1.5,
+              0
+            ],
+            [
+              110.0,
+              0.0,
+              0
+            ],
+            [
+              150.0,
+              0.0,
+              0
+            ]
+          ],
+          [
+            [
+              1.0,
+              5.0,
+              0
+            ],
+            [
+              30.0,
+              3.0,
+              0
+            ],
+            [
+              58.0,
+              3.0,
+              0
+            ],
+            [
+              86.0,
+              4.0,
+              0
+            ],
+            [
+              110.0,
+              4.6,
+              0
+            ],
+            [
+              150.0,
+              5.2,
+              0
+            ]
+          ],
+          [
+            [
+              1.0,
+              -8.0,
+              0
+            ],
+            [
+              30.0,
+              -3.5,
+              0
+            ],
+            [
+              58.0,
+              -1.5,
+              0
+            ],
+            [
+              86.0,
+              -4.5,
+              0
+            ],
+            [
+              110.0,
+              -8.0,
+              0
+            ],
+            [
+              150.0,
+              -8.0,
+              0
+            ]
+          ]
+        ],
+        "focal": 28,
+        "resx": 1280,
+        "resy": 720,
+        "shake.keys": [
+          [
+            [
+              1.0,
+              0.0,
+              0
+            ],
+            [
+              36.0,
+              0.0,
+              1
+            ],
+            [
+              38.0,
+              3.2,
+              0
+            ],
+            [
+              42.0,
+              1.4,
+              0
+            ],
+            [
+              62.0,
+              0.0,
+              0
+            ],
+            [
+              64.0,
+              0.0,
+              1
+            ],
+            [
+              66.0,
+              2.8800000000000003,
+              0
+            ],
+            [
+              70.0,
+              1.26,
+              0
+            ],
+            [
+              90.0,
+              0.0,
+              0
+            ],
+            [
+              92.0,
+              0.0,
+              1
+            ],
+            [
+              94.0,
+              4.4799999999999995,
+              0
+            ],
+            [
+              98.0,
+              1.9599999999999997,
+              0
+            ],
+            [
+              118.0,
+              0.0,
+              0
+            ],
+            [
+              150.0,
+              0.0,
+              0
+            ]
+          ]
+        ],
+        "shakefreq": 13,
+        "shakepos": 0.025,
+        "shakeseed": 7,
+        "t": 0,
+        "target": 0,
+        "shake": 0
+      },
+      "inputs": []
+    },
+    {
+      "type": "distantlight",
+      "name": "sun",
+      "x": -320,
+      "y": 70,
+      "parms": {
+        "r": [
+          -5.5,
+          -163.2,
+          0
+        ],
+        "light_color": [
+          1,
+          0.62,
+          0.36
+        ],
+        "light_intensity": 2.6,
+        "angle": 1.5
+      },
+      "inputs": []
+    },
+    {
+      "type": "envlight",
+      "name": "sky",
+      "x": -320,
+      "y": 140,
+      "parms": {
+        "env_map": "$HIP/assets/dusk_sky.hdr",
+        "light_intensity": 1
+      },
+      "inputs": []
+    }
+  ]
+}

@@ -4130,6 +4130,66 @@ TEST(attribute_nodes) {
         if (gr->geometry().P[i].x < 0) CHECK(ex->geometry().P[i].y == 0.f);
 }
 
+
+TEST(camera_lookat_shake) {
+    Graph g;
+    Node* cam = g.createNode("camera");
+    for (int k = 0; k < 3; ++k) cam->parm("t")->val[k] = k == 2 ? 10.f : 0.f;
+    cam->parm("lookat")->val[0] = 1;
+    cam->parm("target")->val[0] = 10; cam->parm("target")->val[2] = 0; // aims along +x
+    auto cams = collectCameras(g, 1);
+    CHECK(cams.size() == 1 && length(cams[0].fwd - normalize(Vec3(10, 0, -10))) < 1e-5f);
+    // no shake: identical on every frame; with shake: it moves, smoothly, by about the amount asked for
+    CHECK(length(collectCameras(g, 7)[0].fwd - cams[0].fwd) < 1e-7f);
+    cam->parm("shake")->val[0] = 2;
+    float maxAng = 0, maxStep = 0, maxMove = 0;
+    Vec3 prev = collectCameras(g, 1)[0].fwd;
+    for (int f = 1; f <= 96; ++f) {
+        SceneCamera c = collectCameras(g, float(f))[0];
+        float ang = std::acos(std::clamp(dot(c.fwd, cams[0].fwd), -1.f, 1.f)) * 180.f / kPi;
+        maxAng = std::max(maxAng, ang);
+        maxStep = std::max(maxStep, std::acos(std::clamp(dot(c.fwd, prev), -1.f, 1.f)) * 180.f / kPi);
+        maxMove = std::max(maxMove, length(c.eye - Vec3(0, 0, 10)));
+        prev = c.fwd;
+    }
+    CHECK(maxAng > 0.3f && maxAng < 6.f);
+    CHECK(maxStep < 3.f);                 // continuous, not random per frame
+    CHECK(maxMove > 0.001f && maxMove < 0.3f);
+    // keyframed amount: still at the key that sets it to 0
+    cam->parm("shake")->setKey(0, 1, 0, 1);
+    cam->parm("shake")->setKey(0, 10, 3, 0);
+    cam->parm("shake")->setKey(0, 30, 0, 0);
+    CHECK(length(collectCameras(g, 1)[0].fwd - cams[0].fwd) < 1e-7f && length(collectCameras(g, 40)[0].fwd - cams[0].fwd) < 1e-7f);
+    // the shake is saved and loaded
+    std::string err;
+    Graph g2;
+    CHECK(g2.fromJson(g.toJson(), &err));
+    CHECK(g2.findNode(cam->name())->parm("shake")->keys[0].size() == 3);
+}
+
+
+TEST(load_reports_dropped_inputs) {
+    // a scene that wires more inputs into a node than it has must say so, not drop them silently
+    Json nodes = Json::array();
+    for (int i = 0; i < 10; ++i) {
+        Json n = Json::object();
+        n["type"] = "box"; n["name"] = "b" + std::to_string(i); n["inputs"] = Json::array(); n["parms"] = Json::object();
+        nodes.push(n);
+    }
+    Json m = Json::object();
+    m["type"] = "merge"; m["name"] = "m"; m["parms"] = Json::object();
+    Json ins = Json::array();
+    for (int i = 0; i < 10; ++i) ins.push("b" + std::to_string(i));
+    m["inputs"] = ins;
+    nodes.push(m);
+    Json root = Json::object();
+    root["format"] = "hd-graph"; root["version"] = 1; root["nodes"] = nodes; root["display"] = "m";
+    Graph g;
+    std::string warn;
+    CHECK(g.fromJson(root, &warn));
+    CHECK(warn.find("b8") != std::string::npos && warn.find("b9") != std::string::npos && warn.find("at most 8") != std::string::npos);
+}
+
 int main() {
     for (auto& t : tests()) {
         int before = g_failed;

@@ -41,6 +41,8 @@ struct SceneCamera {
 };
 
 std::vector<Light> collectLights(const Graph& g, float frame);
+// Adds a camera node's Shake (degrees, wobbles per second, metres per degree, seed) at a time in seconds.
+void applyCameraShake(SceneCamera& c, float amountDeg, float freq, float posPerDeg, float seed, float time);
 // Ground Plane nodes are scene-level too: the ones in g that aren't bypassed and aren't already
 // part of what `display` shows (the display node or anything upstream of it). Cooked at g.frame.
 // forRender skips planes whose "Show in Renders" is off.

@@ -81,7 +81,12 @@ void App::updateSceneCamera(bool navigated, float viewAspect) {
     Parm* pr = cn->parm("r");
     const float fr = std::floor(graph.frame + 0.5f); // on an animated camera this keys the current frame
     pt->setValue(0, eye.x, fr); pt->setValue(1, eye.y, fr); pt->setValue(2, eye.z, fr);
-    pr->setValue(0, r.x, fr); pr->setValue(1, r.y, fr);
+    if (cn->parm("lookat") && cn->parm("lookat")->val[0] > 0.5f && cn->parm("lookat")->expr[0].empty()) {
+        Parm* tg = cn->parm("target"); // aimed by a target: navigating moves the target point
+        tg->setValue(0, camera.target.x, fr); tg->setValue(1, camera.target.y, fr); tg->setValue(2, camera.target.z, fr);
+    } else {
+        pr->setValue(0, r.x, fr); pr->setValue(1, r.y, fr);
+    }
     cn->touch();
     markDirty();
 }

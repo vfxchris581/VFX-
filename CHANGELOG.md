@@ -12,6 +12,12 @@ Phases 8 to 14: installers and releases, packed primitives and instancing, rigid
 - Force nodes: **Gravity**, **Wind**, **Drag**, **Curl Noise**, **Attract** and **Vortex**. Chain them together and wire them into the new **Forces** input of the POP, Vellum, RBD, FLIP, Whitewater and Pyro solvers. A Gravity force replaces the solver's own gravity (in Pyro it sets which way is "up"). New **Forces** shelf tab: with a solver selected, a force tool wires itself into that solver's Forces input.
 - 23 more SOPs. Geometry: Platonic Solids, Curve, Resample, Carve, Sweep, Revolve, Mirror, Bend (bend, twist, taper), Divide, Clean, Match Size, Ray. Attributes: Attribute Noise, Attribute Randomize, Attribute Promote, Attribute Transfer, Attribute Blur, Group Create, Connectivity, Measure, Sort, Rest Position, Point Velocity. New **Attributes** shelf tab; the Create and Modify tabs have the new geometry tools.
 - New examples: `forces.hdg` (a dust devil) and `modeling.hdg` (a revolved vase, a swept and bent pipe, a dodecahedron).
+- Camera node: **Look At Target** (aim at a keyframeable point instead of keying rotations) and **Shake** (amount in degrees, frequency, translate, seed): smooth two-octave handheld jitter on the aim and position, in the viewport and in renders. Keyframe Shake Amount to jolt the camera on impacts.
+- New example `ocean_strike.hdg`: three fireballs hit the sea at dusk (pyro explosions, spray, shockwave rings, a tracking camera that shakes on impact), with a dusk sky HDR in `examples/assets`.
+
+### Fixes (Phase 14)
+
+- Loading a scene that wires more inputs into a node than it has (for example a ninth input into a Merge) used to drop those connections silently; it now warns which ones were not connected.
 
 ### Sequence Player
 

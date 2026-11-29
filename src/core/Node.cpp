@@ -668,6 +668,10 @@ std::vector<Node*> Graph::addNodesFromJson(const Json& nodes, float dx, float dy
     std::vector<Node*> result;
     for (auto& [n, jn] : created) {
         const Json& ins = jn->get("inputs");
+        for (size_t i = n->inputs.size(); i < ins.size(); ++i)
+            if (!ins[i].isNull())
+                warnings += n->name() + ": input " + std::to_string(i + 1) + " (" + ins[i].str() + ") was not connected: " + n->type().label +
+                            " takes at most " + std::to_string(n->inputs.size()) + " inputs; ";
         for (size_t i = 0; i < ins.size() && i < n->inputs.size(); ++i) {
             if (ins[i].isNull()) continue;
             auto it = byOldName.find(ins[i].str());

@@ -2,6 +2,8 @@
 #include <algorithm>
 #include "Node.h"
 #include "Geometry.h"
+#include "Noise.h"
+#include <cmath>
 
 namespace hd {
 namespace {
@@ -147,6 +149,22 @@ std::vector<Light> collectLights(const Graph& g, float frame) {
     return out;
 }
 
+void applyCameraShake(SceneCamera& c, float amountDeg, float freq, float posPerDeg, float seed, float time) {
+    if (!(amountDeg > 0)) return;
+    // handheld-style jitter: two octaves of smooth noise per channel, so it wobbles and buzzes
+    const float t = time * std::max(0.f, freq);
+    auto n = [&](float ch) { return fbm3(Vec3(t, ch * 17.31f + seed * 3.7f, seed * 1.93f + ch), 2) * 2.f; };
+    const float yaw = radians(amountDeg * n(0)), pitch = radians(amountDeg * n(1) * 0.8f);
+    Vec3 f = c.fwd;
+    Vec3 right = cross(f, Vec3(0, 1, 0));
+    right = length(right) > 1e-5f ? normalize(right) : Vec3(1, 0, 0);
+    const Vec3 up = cross(right, f);
+    f = normalize(f + right * std::tan(yaw) + up * std::tan(pitch));
+    if (std::fabs(f.y) > 0.999f) return; // don't flip over the pole
+    c.fwd = f;
+    c.eye += (right * n(2) + up * n(3) + f * n(4) * 0.5f) * (amountDeg * posPerDeg);
+}
+
 std::vector<SceneCamera> collectCameras(const Graph& g, float frame) {
     std::vector<SceneCamera> out;
     for (auto& up : g.nodes()) {
@@ -156,6 +174,12 @@ std::vector<SceneCamera> collectCameras(const Graph& g, float frame) {
         c.name = n.name();
         c.eye = ev(n, g, "t", frame);
         c.fwd = normalize(rotation(ev(n, g, "r", frame)).transformDir(Vec3(0, 0, -1)));
+        if (ef(n, g, "lookat", frame) > 0.5f) {
+            Vec3 d = ev(n, g, "target", frame) - c.eye;
+            if (length(d) > 1e-6f) c.fwd = normalize(d);
+        }
+        applyCameraShake(c, ef(n, g, "shake", frame), ef(n, g, "shakefreq", frame), ef(n, g, "shakepos", frame), ef(n, g, "shakeseed", frame),
+                         (frame - 1.f) / g.fps);
         c.focal = std::max(1.f, ef(n, g, "focal", frame));
         c.aperture = std::max(1.f, ef(n, g, "aperture", frame));
         c.resx = std::clamp(int(ef(n, g, "resx", frame)), 16, 4096);
@@ -177,7 +201,13 @@ void registerLightNodes(std::vector<NodeType>& types) {
                    F("focal", "Focal Length", 50, 10, 200, "Millimetres. Larger = more zoomed in"), F("aperture", "Aperture", 41.4214f, 10, 100, "Horizontal film size in mm"),
                    I("resx", "Resolution X", 1280, 16, 4096), I("resy", "Resolution Y", 720, 16, 4096),
                    T("dof", "Depth of Field", false), F("fstop", "F-Stop", 4, 0.5f, 32, "Smaller = shallower focus"),
-                   F("focus", "Focus Distance", 8, 0.01f, 100, "Distance from the camera that is sharp")};
+                   F("focus", "Focus Distance", 8, 0.01f, 100, "Distance from the camera that is sharp"),
+                   T("lookat", "Look At Target", false, "Aim at the Target point instead of using Rotate"),
+                   V("target", "Target", Vec3(0), -20, 20, "The point the camera aims at (keyframe it to follow the action)"),
+                   F("shake", "Shake Amount", 0, 0, 10, "Degrees of camera shake. Keyframe it to spike on impacts and settle"),
+                   F("shakefreq", "Shake Frequency", 9, 0.5f, 40, "How fast it shakes (wobbles per second)"),
+                   F("shakepos", "Shake Translate", 0.02f, 0, 0.5f, "Metres of positional jitter per degree of shake"),
+                   I("shakeseed", "Shake Seed", 0, 0, 100)};
         t.cook = [](CookContext&) {};
         types.push_back(t);
     }
