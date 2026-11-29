@@ -247,6 +247,7 @@ void cookColor(CookContext& c) {
     const float sat = c.f("saturation"), contrast = c.f("contrast"), hue = radians(c.f("hue"));
     const Vec3 lift = c.v("lift"), gain = c.v("gain"), tint = c.v("tint");
     const bool invert = c.b("invert");
+    const bool filmic = c.i("tonemap") == 1;
     const float mix = std::clamp(c.f("mix"), 0.f, 1.f);
     // hue rotation about the grey axis
     const float ch = std::cos(hue), sh = std::sin(hue), k = (1 - ch) / 3.f, s3 = sh / std::sqrt(3.f);
@@ -265,6 +266,11 @@ void cookColor(CookContext& c) {
                 o = Vec3(0.18f) + (o - Vec3(0.18f)) * contrast;
                 o = o * gain * tint + lift * (Vec3(1) - o);
                 for (int cc = 0; cc < 3; ++cc) o[cc] = o[cc] > 0 ? std::pow(o[cc], 1.f / gamma) : o[cc];
+                if (filmic) // ACES filmic curve: highlights roll off instead of clipping, as on film
+                    for (int cc = 0; cc < 3; ++cc) {
+                        const float q = std::max(o[cc], 0.f);
+                        o[cc] = (q * (2.51f * q + 0.03f)) / (q * (2.43f * q + 0.59f) + 0.14f);
+                    }
                 if (invert) o = Vec3(1) - o;
                 o = lerp(v, o, mix);
                 p[0] = o.x * a; p[1] = o.y * a; p[2] = o.z * a;
@@ -498,7 +504,9 @@ void cookLens(CookContext& c) {
                     int band = ch == 3 ? 1 : ch;
                     float f = 1 + k1 * r2 + (float(band) - 1) * ca * 0.01f * r2;
                     float s[4];
-                    img.sample(cx + dx * f * norm, cy + dy * f * norm, s);
+                    // clamped to the frame: past the edge the outermost pixels continue (a black fringe
+                    // otherwise drops one colour channel along the border)
+                    img.sample(std::clamp(cx + dx * f * norm, 0.5f, float(img.w) - 0.5f), std::clamp(cy + dy * f * norm, 0.5f, float(img.h) - 0.5f), s);
                     o[ch] = s[ch];
                 }
                 float v = 1 - vig * std::clamp((std::sqrt(r2) - (1 - vsoft)) / vsoft, 0.f, 1.f);
@@ -650,7 +658,8 @@ void registerCompositingNodes(std::vector<NodeType>& types) {
         t.minInputs = 1; t.maxInputs = 1;
         t.parms = {F("exposure", "Exposure (stops)", 0, -6, 6), F("hue", "Hue Shift", 0, -180, 180), F("saturation", "Saturation", 1, 0, 3), F("contrast", "Contrast", 1, 0, 3),
                    V("lift", "Lift", Vec3(0), -0.5f, 0.5f), V("gain", "Gain", Vec3(1), 0, 3), ColorP("tint", "Tint", Vec3(1)), F("gamma", "Gamma", 1, 0.2f, 4),
-                   T("invert", "Invert", false), F("mix", "Mix", 1, 0, 1)};
+                   T("invert", "Invert", false), F("mix", "Mix", 1, 0, 1),
+                   M("tonemap", "Tone Map", {"None", "Filmic (ACES)"}, 0)};
         t.cook = cookColor;
         add(t);
     }

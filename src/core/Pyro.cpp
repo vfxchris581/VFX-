@@ -20,6 +20,9 @@ ParmDef I(const char* n, const char* l, int d, int mn = 0, int mx = 10, const ch
 ParmDef T(const char* n, const char* l, bool d, const char* help = "") {
     ParmDef p; p.name = n; p.label = l; p.type = ParmType::Toggle; p.def[0] = d ? 1.f : 0.f; p.help = help; return p;
 }
+ParmDef M(const char* n, const char* l, std::vector<std::string> items, int d = 0) {
+    ParmDef p; p.name = n; p.label = l; p.type = ParmType::Menu; p.menu = std::move(items); p.def[0] = float(d); return p;
+}
 ParmDef V(const char* n, const char* l, Vec3 d, float mn = -1, float mx = 1, const char* help = "") {
     ParmDef p; p.name = n; p.label = l; p.type = ParmType::Vec3; p.def[0] = d.x; p.def[1] = d.y; p.def[2] = d.z; p.min = mn; p.max = mx; p.help = help; return p;
 }
@@ -438,6 +441,8 @@ void cookPyro(CookContext& c) {
     vol.color = c.v("color");
     vol.densityScale = c.f("rdensity");
     vol.fire = c.f("fire");
+    vol.anisotropy = c.f("scatter");
+    vol.fireModel = c.i("firecolor");
     c.out.volumes.push_back(vol);
     int lo = frame, hi = frame;
     while (st.frames.count(lo - 1)) --lo;
@@ -480,6 +485,8 @@ void registerVolumeNodes(std::vector<NodeType>& types) {
             V("color", "Smoke Color", Vec3(0.75f, 0.75f, 0.78f), 0, 1),
             F("rdensity", "Smoke Opacity", 1, 0, 5),
             F("fire", "Fire Intensity", 0, 0, 5, "Glow from temperature"),
+            M("firecolor", "Fire Color", {"Classic", "Blackbody (physical)"}, 0),
+            F("scatter", "Forward Scattering", 0, -0.9f, 0.9f, "0 scatters light evenly; 0.4 to 0.7 makes smoke against the sun glow at its edges, like real smoke"),
         };
         for (auto& p : t.parms) if (p.name == "color") p.help = "color";
         t.cook = cookPyro;

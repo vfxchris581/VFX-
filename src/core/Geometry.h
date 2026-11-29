@@ -57,6 +57,8 @@ struct Volume {
     Vec3 color{0.75f, 0.75f, 0.78f};
     float densityScale = 1.f; // render opacity multiplier
     float fire = 0.f;         // emission intensity from heat
+    float anisotropy = 0.f;   // Henyey-Greenstein g: > 0 scatters light forward (backlit smoke glows at its edges)
+    int fireModel = 0;        // 0 = classic orange ramp, 1 = blackbody (colour and brightness from temperature)
     size_t voxels() const { return size_t(nx) * size_t(ny) * size_t(nz); }
     Vec3 bmin() const { return origin; }
     Vec3 bmax() const { return origin + Vec3(float(nx), float(ny), float(nz)) * dx; }

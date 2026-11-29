@@ -21,7 +21,8 @@
     "ground": false,
     "groundY": 0,
     "dof": false,
-    "motionBlur": false,
+    "motionBlur": true,
+    "shutter": 0.5,
     "denoise": true,
     "cameraNode": "shotcam"
   },
@@ -63,7 +64,7 @@
       "x": 0,
       "y": 140,
       "parms": {
-        "snippet": "// Shockwaves and foam from each impact: a dome of water thrown up, then rings racing outward.\nfloat lift = 0;\nfloat foam = 0;\nfor (int i = 0; i < 3; i++) {\n    vector c = set(-5, 0, -3); float f0 = 36; float s = 1;\n    if (i == 1) { c = set(4.5, 0, 0.5); f0 = 64; s = 0.9; }\n    if (i == 2) { c = set(0, 0, -9); f0 = 92; s = 1.4; }\n    float t = (@Frame - f0) / 24.0;          // seconds since this impact\n    if (t > 0) {\n        float r = distance(set(@P.x, 0, @P.z), c);\n        float front = r - 6.5 * t;            // the ring travels out at 6.5 m/s\n        float env = s * exp(-t * 0.7) / (1 + r * 0.2);\n        lift += env * 0.45 * cos(front * 1.9) * exp(-front * front * 0.06);\n        if (t < 0.5) lift += s * 1.0 * sin(t / 0.5 * 3.14159) * exp(-r * r * 0.6);    // the dome of water thrown up\n        foam += s * exp(-t * 0.35) * exp(-front * front * 0.4) / (1 + r * 0.1);\n        foam += s * exp(-t * 0.25) * exp(-r * r * 0.12);         // churned water at the centre\n    }\n}\n@P.y += lift;\n@Cd = lerp(@Cd, set(0.42, 0.46, 0.47), clamp(foam, 0, 0.7));"
+        "snippet": "// Shockwaves and foam from each impact: a dome of water thrown up, then rings racing outward.\nfloat lift = 0;\nfloat foam = 0;\nfor (int i = 0; i < 3; i++) {\n    vector c = set(-5, 0, -3); float f0 = 36; float s = 1;\n    if (i == 1) { c = set(4.5, 0, 0.5); f0 = 64; s = 0.9; }\n    if (i == 2) { c = set(0, 0, -9); f0 = 92; s = 1.4; }\n    float t = (@Frame - f0) / 24.0;          // seconds since this impact\n    if (t > 0) {\n        float r = distance(set(@P.x, 0, @P.z), c);\n        float front = r - 6.5 * t;            // the ring travels out at 6.5 m/s\n        float env = s * exp(-t * 0.7) / (1 + r * 0.2);\n        lift += env * 0.45 * cos(front * 1.9) * exp(-front * front * 0.06);\n        if (t < 0.5) lift += s * 1.0 * sin(t / 0.5 * 3.14159) * exp(-r * r * 0.6);    // the dome of water thrown up\n        foam += s * exp(-t * 0.35) * exp(-front * front * 0.4) / (1 + r * 0.1);\n        foam += s * exp(-t * 0.25) * exp(-r * r * 0.12);         // churned water at the centre\n    }\n}\n@P.y += lift;\nfoam *= fit(noise(@P * 1.3), 0.3, 0.7, 0.15, 1.4);       // break the foam into streaks and patches\n@Cd = lerp(@Cd, set(0.62, 0.66, 0.68), clamp(foam, 0, 0.85));"
       },
       "inputs": [
         "sea_color"
@@ -75,8 +76,11 @@
       "x": 0,
       "y": 210,
       "parms": {
-        "rough": 0.08,
-        "spec": 0.5
+        "rough": 0.04,
+        "spec": 0.5,
+        "transmit": 1,
+        "ior": 1.33,
+        "setcolor": 0
       },
       "inputs": [
         "shockwaves"
@@ -109,6 +113,16 @@
       "inputs": []
     },
     {
+      "type": "pointvelocity",
+      "name": "fireball_v_a",
+      "x": 160,
+      "y": 35,
+      "parms": {},
+      "inputs": [
+        "fireball_a"
+      ]
+    },
+    {
       "type": "material",
       "name": "fireball_glow_a",
       "x": 300,
@@ -117,13 +131,13 @@
         "setcolor": 1,
         "color": [
           1,
-          0.55,
-          0.18
+          0.45,
+          0.12
         ],
-        "emit": 9
+        "emit": 7
       },
       "inputs": [
-        "fireball_a"
+        "fireball_v_a"
       ]
     },
     {
@@ -211,8 +225,8 @@
       "x": 300,
       "y": 210,
       "parms": {
-        "height": 0.7,
-        "elementsize": 0.6,
+        "height": 1.4,
+        "elementsize": 0.35,
         "offset": [
           0.0,
           0,
@@ -241,30 +255,32 @@
           9.0,
           7.0
         ],
-        "voxelsize": 0.13,
-        "sourcedensity": 2.0,
+        "voxelsize": 0.09,
+        "sourcedensity": 3.2,
         "sourcetemp": 3,
         "sourcevel": [
           0,
-          9,
+          6,
           0
         ],
         "buoyancy": 7,
         "weight": 0.8,
-        "dissipation": 0.22,
-        "cooling": 3.0,
-        "vorticity": 7,
-        "turb": 3.0,
-        "turbfreq": 1.6,
-        "turbspeed": 1.0,
+        "dissipation": 0.2,
+        "cooling": 3.6,
+        "vorticity": 18,
+        "turb": 14,
+        "turbfreq": 3.2,
+        "turbspeed": 1.2,
         "ground": 1,
         "color": [
-          0.13,
-          0.115,
-          0.1
+          0.1,
+          0.09,
+          0.08
         ],
-        "rdensity": 2.6,
-        "fire": 1.5
+        "rdensity": 2.0,
+        "fire": 2.2,
+        "firecolor": 1,
+        "scatter": 0.5
       },
       "inputs": [
         "blast_source_a"
@@ -296,17 +312,19 @@
       "y": 280,
       "parms": {
         "startframe": 36,
-        "emission": 1,
-        "rate": 16000,
+        "emission": 0,
+        "rate.expr": [
+          "($F < 42) * 40000"
+        ],
         "life": 2.6,
         "lifevar": 0.4,
         "vel": [
           0,
-          10.0,
+          13.0,
           0
         ],
-        "speedn": 1.5,
-        "velvar": 3.5,
+        "speedn": 2.2,
+        "velvar": 3.0,
         "inheritv": 0,
         "gravity": [
           0,
@@ -317,20 +335,21 @@
         "ground": 1,
         "groundy": -0.3,
         "behavior": 2,
-        "pscale": 0.014,
+        "pscale": 0.011,
         "pscalevar": 0.6,
         "pscaleend": 0.5,
         "colorlife": 1,
         "color": [
-          0.75,
-          0.78,
-          0.8
+          0.6,
+          0.63,
+          0.65
         ],
         "color2": [
-          0.45,
-          0.5,
-          0.53
-        ]
+          0.4,
+          0.44,
+          0.47
+        ],
+        "rate": 0
       },
       "inputs": [
         "spray_source_a"
@@ -343,8 +362,8 @@
       "y": 350,
       "parms": {
         "class": 1,
-        "rough": 0.3,
-        "emit": 0.08
+        "rough": 0.2,
+        "emit": 0
       },
       "inputs": [
         "spray_a"
@@ -358,7 +377,7 @@
       "parms": {
         "t": [
           -5.0,
-          2.5,
+          5.5,
           -3.0
         ],
         "light_color": [
@@ -366,7 +385,7 @@
           0.58,
           0.25
         ],
-        "radius": 0.8,
+        "radius": 1.5,
         "light_intensity.keys": [
           [
             [
@@ -376,22 +395,22 @@
             ],
             [
               37.0,
-              2600.0,
+              1400.0,
               0
             ],
             [
               44.0,
-              900.0,
+              500.0,
               0
             ],
             [
               76.0,
-              160.0,
+              90.0,
               0
             ],
             [
               150.0,
-              60.0,
+              30.0,
               0
             ]
           ]
@@ -440,6 +459,16 @@
       "inputs": []
     },
     {
+      "type": "pointvelocity",
+      "name": "fireball_v_b",
+      "x": 680,
+      "y": 35,
+      "parms": {},
+      "inputs": [
+        "fireball_b"
+      ]
+    },
+    {
       "type": "material",
       "name": "fireball_glow_b",
       "x": 820,
@@ -448,13 +477,13 @@
         "setcolor": 1,
         "color": [
           1,
-          0.55,
-          0.18
+          0.45,
+          0.12
         ],
-        "emit": 9
+        "emit": 7
       },
       "inputs": [
-        "fireball_b"
+        "fireball_v_b"
       ]
     },
     {
@@ -542,8 +571,8 @@
       "x": 820,
       "y": 210,
       "parms": {
-        "height": 0.63,
-        "elementsize": 0.6,
+        "height": 1.26,
+        "elementsize": 0.35,
         "offset": [
           7.0,
           0,
@@ -572,30 +601,32 @@
           8.2,
           6.3
         ],
-        "voxelsize": 0.13,
-        "sourcedensity": 2.0,
+        "voxelsize": 0.09,
+        "sourcedensity": 3.2,
         "sourcetemp": 3,
         "sourcevel": [
           0,
-          9,
+          6,
           0
         ],
         "buoyancy": 7,
         "weight": 0.8,
-        "dissipation": 0.22,
-        "cooling": 3.0,
-        "vorticity": 7,
-        "turb": 3.0,
-        "turbfreq": 1.6,
-        "turbspeed": 1.0,
+        "dissipation": 0.2,
+        "cooling": 3.6,
+        "vorticity": 18,
+        "turb": 14,
+        "turbfreq": 3.2,
+        "turbspeed": 1.2,
         "ground": 1,
         "color": [
-          0.13,
-          0.115,
-          0.1
+          0.1,
+          0.09,
+          0.08
         ],
-        "rdensity": 2.6,
-        "fire": 1.5
+        "rdensity": 2.0,
+        "fire": 2.2,
+        "firecolor": 1,
+        "scatter": 0.5
       },
       "inputs": [
         "blast_source_b"
@@ -627,17 +658,19 @@
       "y": 280,
       "parms": {
         "startframe": 64,
-        "emission": 1,
-        "rate": 14400,
+        "emission": 0,
+        "rate.expr": [
+          "($F < 70) * 36000"
+        ],
         "life": 2.6,
         "lifevar": 0.4,
         "vel": [
           0,
-          9.0,
+          11.700000000000001,
           0
         ],
-        "speedn": 1.35,
-        "velvar": 3.5,
+        "speedn": 1.9800000000000002,
+        "velvar": 3.0,
         "inheritv": 0,
         "gravity": [
           0,
@@ -648,20 +681,21 @@
         "ground": 1,
         "groundy": -0.3,
         "behavior": 2,
-        "pscale": 0.014,
+        "pscale": 0.011,
         "pscalevar": 0.6,
         "pscaleend": 0.5,
         "colorlife": 1,
         "color": [
-          0.75,
-          0.78,
-          0.8
+          0.6,
+          0.63,
+          0.65
         ],
         "color2": [
-          0.45,
-          0.5,
-          0.53
-        ]
+          0.4,
+          0.44,
+          0.47
+        ],
+        "rate": 0
       },
       "inputs": [
         "spray_source_b"
@@ -674,8 +708,8 @@
       "y": 350,
       "parms": {
         "class": 1,
-        "rough": 0.3,
-        "emit": 0.08
+        "rough": 0.2,
+        "emit": 0
       },
       "inputs": [
         "spray_b"
@@ -689,7 +723,7 @@
       "parms": {
         "t": [
           4.5,
-          2.25,
+          4.95,
           0.5
         ],
         "light_color": [
@@ -697,7 +731,7 @@
           0.58,
           0.25
         ],
-        "radius": 0.8,
+        "radius": 1.5,
         "light_intensity.keys": [
           [
             [
@@ -707,22 +741,22 @@
             ],
             [
               65.0,
-              2340.0,
+              1260.0,
               0
             ],
             [
               72.0,
-              810.0,
+              450.0,
               0
             ],
             [
               104.0,
-              144.0,
+              81.0,
               0
             ],
             [
               150.0,
-              54.0,
+              27.0,
               0
             ]
           ]
@@ -771,6 +805,16 @@
       "inputs": []
     },
     {
+      "type": "pointvelocity",
+      "name": "fireball_v_c",
+      "x": 1200,
+      "y": 35,
+      "parms": {},
+      "inputs": [
+        "fireball_c"
+      ]
+    },
+    {
       "type": "material",
       "name": "fireball_glow_c",
       "x": 1340,
@@ -779,13 +823,13 @@
         "setcolor": 1,
         "color": [
           1,
-          0.55,
-          0.18
+          0.45,
+          0.12
         ],
-        "emit": 9
+        "emit": 7
       },
       "inputs": [
-        "fireball_c"
+        "fireball_v_c"
       ]
     },
     {
@@ -873,8 +917,8 @@
       "x": 1340,
       "y": 210,
       "parms": {
-        "height": 0.9799999999999999,
-        "elementsize": 0.6,
+        "height": 1.9599999999999997,
+        "elementsize": 0.35,
         "offset": [
           14.0,
           0,
@@ -903,30 +947,32 @@
           12.2,
           9.799999999999999
         ],
-        "voxelsize": 0.13,
-        "sourcedensity": 2.0,
+        "voxelsize": 0.09,
+        "sourcedensity": 3.2,
         "sourcetemp": 3,
         "sourcevel": [
           0,
-          9,
+          6,
           0
         ],
         "buoyancy": 7,
         "weight": 0.8,
-        "dissipation": 0.22,
-        "cooling": 3.0,
-        "vorticity": 7,
-        "turb": 3.0,
-        "turbfreq": 1.6,
-        "turbspeed": 1.0,
+        "dissipation": 0.2,
+        "cooling": 3.6,
+        "vorticity": 18,
+        "turb": 14,
+        "turbfreq": 3.2,
+        "turbspeed": 1.2,
         "ground": 1,
         "color": [
-          0.13,
-          0.115,
-          0.1
+          0.1,
+          0.09,
+          0.08
         ],
-        "rdensity": 2.6,
-        "fire": 1.5
+        "rdensity": 2.0,
+        "fire": 2.2,
+        "firecolor": 1,
+        "scatter": 0.5
       },
       "inputs": [
         "blast_source_c"
@@ -958,17 +1004,19 @@
       "y": 280,
       "parms": {
         "startframe": 92,
-        "emission": 1,
-        "rate": 22400,
+        "emission": 0,
+        "rate.expr": [
+          "($F < 98) * 56000"
+        ],
         "life": 2.6,
         "lifevar": 0.4,
         "vel": [
           0,
-          14.0,
+          18.2,
           0
         ],
-        "speedn": 2.0999999999999996,
-        "velvar": 3.5,
+        "speedn": 3.08,
+        "velvar": 3.0,
         "inheritv": 0,
         "gravity": [
           0,
@@ -979,20 +1027,21 @@
         "ground": 1,
         "groundy": -0.3,
         "behavior": 2,
-        "pscale": 0.014,
+        "pscale": 0.011,
         "pscalevar": 0.6,
         "pscaleend": 0.5,
         "colorlife": 1,
         "color": [
-          0.75,
-          0.78,
-          0.8
+          0.6,
+          0.63,
+          0.65
         ],
         "color2": [
-          0.45,
-          0.5,
-          0.53
-        ]
+          0.4,
+          0.44,
+          0.47
+        ],
+        "rate": 0
       },
       "inputs": [
         "spray_source_c"
@@ -1005,8 +1054,8 @@
       "y": 350,
       "parms": {
         "class": 1,
-        "rough": 0.3,
-        "emit": 0.08
+        "rough": 0.2,
+        "emit": 0
       },
       "inputs": [
         "spray_c"
@@ -1020,7 +1069,7 @@
       "parms": {
         "t": [
           0.0,
-          3.5,
+          7.699999999999999,
           -9.0
         ],
         "light_color": [
@@ -1028,7 +1077,7 @@
           0.58,
           0.25
         ],
-        "radius": 0.8,
+        "radius": 1.5,
         "light_intensity.keys": [
           [
             [
@@ -1038,22 +1087,22 @@
             ],
             [
               93.0,
-              3639.9999999999995,
+              1959.9999999999998,
               0
             ],
             [
               100.0,
-              1260.0,
+              700.0,
               0
             ],
             [
               132.0,
-              224.0,
+              125.99999999999999,
               0
             ],
             [
               150.0,
-              84.0,
+              42.0,
               0
             ]
           ]
@@ -1408,6 +1457,85 @@
         "light_intensity": 1
       },
       "inputs": []
+    },
+    {
+      "type": "coprender",
+      "name": "comp_render",
+      "x": 300,
+      "y": 620,
+      "parms": {
+        "width": 1280,
+        "height": 720,
+        "samples": 48,
+        "transparent": 0,
+        "denoise": 1
+      },
+      "inputs": [
+        "OUT"
+      ]
+    },
+    {
+      "type": "copglow",
+      "name": "comp_bloom",
+      "x": 300,
+      "y": 690,
+      "parms": {
+        "threshold": 2.0,
+        "size": 45,
+        "intensity": 0.4
+      },
+      "inputs": [
+        "comp_render"
+      ]
+    },
+    {
+      "type": "coplens",
+      "name": "comp_lens",
+      "x": 300,
+      "y": 760,
+      "parms": {
+        "distortion": 0,
+        "aberration": 0.8,
+        "vignette": 0.38,
+        "vignettesoft": 0.7,
+        "grain": 0.025
+      },
+      "inputs": [
+        "comp_bloom"
+      ]
+    },
+    {
+      "type": "copcolor",
+      "name": "comp_grade",
+      "x": 300,
+      "y": 830,
+      "parms": {
+        "tonemap": 1,
+        "contrast": 1.08,
+        "saturation": 0.92,
+        "exposure": 0.15,
+        "lift": [
+          0.004,
+          0.006,
+          0.01
+        ]
+      },
+      "inputs": [
+        "comp_lens"
+      ]
+    },
+    {
+      "type": "copwrite",
+      "name": "comp_out",
+      "x": 300,
+      "y": 900,
+      "parms": {
+        "file": "$HIP/render/ocean_strike.$F4.png",
+        "enable": 0
+      },
+      "inputs": [
+        "comp_grade"
+      ]
     }
   ]
 }

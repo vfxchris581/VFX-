@@ -4213,6 +4213,55 @@ TEST(pop_subframe_emission) {
     CHECK(gap < 0.2f); // was about 0.9: a puff per frame, 1 m apart
 }
 
+
+TEST(volume_scattering_and_fire_color) {
+    // a cube of smoke between the camera and a light shining toward the camera
+    auto smoke = [](float g, int model, float heat) {
+        Geometry geo;
+        Volume v;
+        v.nx = v.ny = v.nz = 16; v.dx = 0.1f; v.origin = Vec3(-0.8f);
+        v.density = std::make_shared<std::vector<float>>(v.voxels(), heat > 0 ? 0.02f : 0.4f);
+        if (heat > 0) { v.heat = std::make_shared<std::vector<float>>(v.voxels(), heat); v.fire = 1; v.fireModel = model; }
+        v.anisotropy = g;
+        geo.volumes.push_back(v);
+        RenderSettings rs;
+        rs.width = 32; rs.height = 24; rs.samples = 16;
+        rs.useEye = true; rs.camEye = Vec3(0, 0, 5); rs.camTarget = Vec3(0); rs.camFov = 20;
+        rs.transparentBackground = true;
+        Light l; l.type = Light::Distant; l.dir = normalize(Vec3(0, -0.1f, 1)); l.intensity = 3; // toward the camera
+        return centerMean(renderBuffers(geo, rs, {l}));
+    };
+    const Vec3 iso = smoke(0, 0, 0), fwd = smoke(0.6f, 0, 0), back = smoke(-0.6f, 0, 0);
+    CHECK(fwd.x > iso.x * 2 && iso.x > back.x); // backlit smoke glows with forward scattering
+    // blackbody fire: hotter gas is brighter and yellower, cool gas dull red
+    const Vec3 hot = smoke(0, 1, 1.5f), cool = smoke(0, 1, 0.4f);
+    CHECK(hot.x > cool.x * 3);
+    CHECK(hot.y / hot.x > cool.y / std::max(cool.x, 1e-6f));
+    CHECK(cool.x > cool.z * 2); // red, not blue
+}
+
+TEST(comp_lens_edges_and_filmic) {
+    Graph g;
+    Node* k = g.createNode("copconstant");
+    k->parm("width")->val[0] = 40; k->parm("height")->val[0] = 30;
+    Node* lens = g.createNode("coplens");
+    g.connect(k, lens, 0);
+    lens->parm("aberration")->val[0] = 3; lens->parm("vignette")->val[0] = 0;
+    g.cook(lens);
+    CHECK(lens->error().empty());
+    const ImageLayer& in = k->geometry().images[0], & out = lens->geometry().images[0];
+    // a flat colour stays flat right up to the frame edge (no colour fringe from sampling outside)
+    for (int x : {0, 1, 39}) for (int ch = 0; ch < 3; ++ch)
+        CHECK(std::fabs((*out.rgba)[size_t(x) * 4 + size_t(ch)] - (*in.rgba)[size_t(x) * 4 + size_t(ch)]) < 1e-4f);
+    // filmic tone map: bright values roll off below 1 and order is kept
+    Node* cc = g.createNode("copcolor");
+    g.connect(k, cc, 0);
+    cc->parm("tonemap")->val[0] = 1; cc->parm("exposure")->val[0] = 4;
+    g.cook(cc);
+    const float v = (*cc->geometry().images[0].rgba)[0];
+    CHECK(v > 0.5f && v < 1.0f);
+}
+
 int main() {
     for (auto& t : tests()) {
         int before = g_failed;

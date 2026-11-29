@@ -13,10 +13,13 @@ Phases 8 to 14: installers and releases, packed primitives and instancing, rigid
 - 23 more SOPs. Geometry: Platonic Solids, Curve, Resample, Carve, Sweep, Revolve, Mirror, Bend (bend, twist, taper), Divide, Clean, Match Size, Ray. Attributes: Attribute Noise, Attribute Randomize, Attribute Promote, Attribute Transfer, Attribute Blur, Group Create, Connectivity, Measure, Sort, Rest Position, Point Velocity. New **Attributes** shelf tab; the Create and Modify tabs have the new geometry tools.
 - New examples: `forces.hdg` (a dust devil) and `modeling.hdg` (a revolved vase, a swept and bent pipe, a dodecahedron).
 - Camera node: **Look At Target** (aim at a keyframeable point instead of keying rotations) and **Shake** (amount in degrees, frequency, translate, seed): smooth two-octave handheld jitter on the aim and position, in the viewport and in renders. Keyframe Shake Amount to jolt the camera on impacts.
+- Smoke and fire rendering: **Forward Scattering** on the Pyro Solver (backlit smoke glows at its edges, as real smoke does), **Fire Color: Blackbody** (flame colour and brightness from temperature: yellow-white cores, deep red edges), shadows that run through the whole plume instead of the nearest few voxels, and sky light that dims inside thick smoke.
+- Color Correct: **Tone Map: Filmic (ACES)**, so a comp's highlights roll off like film instead of clipping.
 - New example `ocean_strike.hdg`: three fireballs hit the sea at dusk (pyro explosions, spray, shockwave rings, a tracking camera that shakes on impact), with a dusk sky HDR in `examples/assets`.
 
 ### Fixes (Phase 14)
 
+- Lens Effects: chromatic aberration no longer leaves a coloured line along the frame edge (it sampled outside the image).
 - POP Solver: births from a moving emitter are spread along the path it moved during the frame, so a fast emitter leaves a continuous trail instead of a string of separate puffs, one per frame.
 - Loading a scene that wires more inputs into a node than it has (for example a ninth input into a Merge) used to drop those connections silently; it now warns which ones were not connected.
 

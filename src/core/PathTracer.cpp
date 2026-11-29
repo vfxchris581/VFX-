@@ -1104,6 +1104,48 @@ struct Scene {
         return T;
     }
 
+    // Linear-light colour of a blackbody at kelvin, scaled to luminance 1 (fit to the Planckian locus in sRGB).
+    static Vec3 blackbody(float kelvin) {
+        const float t = std::clamp(kelvin, 800.f, 12000.f) / 100.f;
+        float r, g, b;
+        if (t <= 66) { r = 1; g = std::clamp(0.39008158f * std::log(t) - 0.63184144f, 0.f, 1.f); }
+        else { r = std::clamp(1.29293619f * std::pow(t - 60, -0.1332047592f), 0.f, 1.f); g = std::clamp(1.12989086f * std::pow(t - 60, -0.0755148492f), 0.f, 1.f); }
+        if (t >= 66) b = 1;
+        else if (t <= 19) b = 0;
+        else b = std::clamp(0.54320679f * std::log(t - 10) - 1.19625409f, 0.f, 1.f);
+        Vec3 c = toLinear(Vec3(r, g, b));
+        float lum = 0.2126f * c.x + 0.7152f * c.y + 0.0722f * c.z;
+        return lum > 1e-6f ? c / lum : Vec3(0);
+    }
+    // Radiance emitted per unit length by gas at normalised temperature h (the Pyro solver's heat field).
+    static Vec3 fireEmission(const Volume& v, float h) {
+        if (v.fireModel == 1) {
+            // 1 -> about 2100 K (orange-yellow flame); brightness follows T^4 above a dull-red threshold,
+            // so cooling edges fade to deep red and hot cores burn yellow-white
+            const float K = 1000.f + 1100.f * h;
+            const float e = std::pow(K / 1800.f, 4.f) - 0.095f;
+            return e > 0 ? blackbody(K) * (e * 10.f) : Vec3(0);
+        }
+        return Vec3(h * 3.2f, h * h * 1.7f, h * h * h * 0.7f) * 9.f;
+    }
+    static bool insideVolume(const Volume& v, const Vec3& p) {
+        const Vec3 mn = v.bmin(), mx = v.bmax();
+        return p.x >= mn.x && p.y >= mn.y && p.z >= mn.z && p.x <= mx.x && p.y <= mx.y && p.z <= mx.z;
+    }
+    // Optical depth (density x length) from p toward dir through the whole volume, in steps that grow
+    // with distance: dense detail nearby, the far side of a big plume still casts its shadow.
+    static float densityAlong(const Volume& v, const Vec3& p, const Vec3& dir, float maxDist, float jitter) {
+        float sum = 0, step = v.dx * 1.5f, t = step * (0.5f + jitter);
+        for (int k = 0; k < 40 && t < maxDist; ++k) {
+            const Vec3 q = p + dir * t;
+            if (!insideVolume(v, q)) break;
+            sum += sampleField(v, *v.density, q) * step;
+            t += step;
+            step *= 1.15f;
+        }
+        return sum;
+    }
+
     // Single scattering + emission along a camera/bounce ray segment.
     void march(const Ray& r, float tmax, Rng& rng, Vec3& L, float& T) const {
         L = Vec3(0); T = 1;
@@ -1111,31 +1153,37 @@ struct Scene {
         for (auto& v : vols) {
             float t0, t1;
             if (!boxRange(v, r, tmax, t0, t1)) continue;
-            int n = std::clamp(int((t1 - t0) / v.dx) + 1, 1, 200);
+            int n = std::clamp(int((t1 - t0) / v.dx) + 1, 1, 400);
             float step = (t1 - t0) / float(n), t = t0 + step * rng.next();
             const Vec3 albedo = toLinear(v.color);
             const bool hasHeat = v.fire > 0 && v.heat && v.heat->size() == v.density->size();
+            const float g = std::clamp(v.anisotropy, -0.95f, 0.95f);
+            const float shadowK = kExt * v.densityScale * 0.7f;
             for (int i = 0; i < n && T > 0.005f; ++i, t += step) {
                 Vec3 p = r.o + r.d * t;
                 float d = sampleField(v, *v.density, p);
                 if (d > 0.003f) {
                     float a = 1.f - std::exp(-d * v.densityScale * step * kExt);
+                    // sky light, dimmed by the smoke above (most of it comes from overhead)
+                    Vec3 lit = amb * std::exp(-densityAlong(v, p, Vec3(0, 1, 0), 1e30f, rng.next()) * shadowK * 0.5f);
                     // light reaching this point through the volume, from every light
-                    Vec3 lit = amb;
-                    const float ls = v.dx * 1.5f;
                     for (auto& l : lights) {
                         Vec3 wi, E; float dist;
                         if (!sampleLight(l, p, rng, wi, dist, E)) continue;
-                        float sum = 0;
-                        for (int k = 1; k <= 8 && ls * float(k) < dist; ++k) sum += sampleField(v, *v.density, p + wi * (ls * float(k)));
-                        lit += E * (std::exp(-sum * ls * kExt * v.densityScale * 0.7f) * 0.32f);
+                        // phase function relative to isotropic: forward scattering brightens smoke seen against the light
+                        float phase = 1.f;
+                        if (g != 0.f) {
+                            const float c = dot(wi, r.d), den = 1.f + g * g - 2.f * g * c;
+                            phase = (1.f - g * g) / (den * std::sqrt(den));
+                        }
+                        lit += E * (std::exp(-densityAlong(v, p, wi, dist, rng.next()) * shadowK) * 0.32f * phase);
                     }
                     L += albedo * lit * (T * a);
                     T *= 1.f - a;
                 }
                 if (hasHeat) {
                     float h = sampleField(v, *v.heat, p);
-                    if (h > 0.02f) L += Vec3(h * 3.2f, h * h * 1.7f, h * h * h * 0.7f) * (T * v.fire * step * 9.f);
+                    if (h > 0.02f) L += fireEmission(v, h) * (T * v.fire * step);
                 }
             }
         }
