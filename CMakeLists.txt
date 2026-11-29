@@ -39,6 +39,8 @@ add_library(hd_core STATIC
   src/core/Boolean.cpp
   src/core/ImageSequence.cpp
   src/core/Video.cpp
+  src/core/Forces.cpp
+  src/core/MoreNodes.cpp
   src/core/Usd.cpp
   src/core/Python.cpp
   src/core/Version.cpp

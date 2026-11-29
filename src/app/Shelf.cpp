@@ -1,6 +1,7 @@
 // Shelf (tool tabs across the top, like Houdini's), light and camera tools,
 // viewport icons for lights and cameras, and looking through a camera.
 #include "App.h"
+#include "core/Forces.h"
 #include <imgui.h>
 #include <algorithm>
 #include <cmath>
@@ -270,6 +271,36 @@ void App::shelfTool(const std::string& tool) {
     const NodeType* t = findNodeType(tool);
     if (!t) return;
     Node* cur = current();
+    // force tools with a solver selected: the force goes into the solver's Forces input (after any
+    // forces already wired there), the way Houdini's shelf adds forces to a DOP network
+    if (cur && isForceType(tool)) {
+        // find the solver input to add to: the selected solver's Forces input, or (with a force selected)
+        // the Forces input that force feeds, so the new force goes right after it
+        Node* solver = nullptr;
+        int slot = -1;
+        Node* after = nullptr;
+        auto forcesSlot = [](Node* n) {
+            const auto& labels = n->type().inputLabels;
+            for (size_t k = 0; k < labels.size() && k < n->inputs.size(); ++k)
+                if (labels[k] == kForcesInputLabel) return int(k);
+            return -1;
+        };
+        if ((slot = forcesSlot(cur)) >= 0) { solver = cur; after = cur->inputs[size_t(slot)]; }
+        else if (isForceType(cur->type().name)) {
+            for (auto& [out, idx] : net().outputsOf(cur))
+                if (forcesSlot(out) == idx) { solver = out; slot = idx; after = cur; break; }
+        }
+        if (solver) {
+            Node* f = net().createNode(tool, after ? after->x : solver->x + 220, after ? after->y + 70 : solver->y - 80);
+            if (!f) return;
+            if (after) net().connect(after, f, 0);
+            net().connect(f, solver, slot);
+            select(f);
+            revealNode(f);
+            status("Added " + f->name() + " to " + solver->name() + "'s Forces input.");
+            return;
+        }
+    }
     float x = 0, y = 0;
     int from = -1;
     if (cur && t->maxInputs > 0) { x = cur->x; y = cur->y + 80; from = cur->id(); }
@@ -289,19 +320,35 @@ void App::drawShelf() {
     ImGui::PopStyleVar();
     if (!open) { ImGui::End(); return; }
     static const Tool create[] = {{"Box", "box", "Box"}, {"Sphere", "sphere", "Sphere"}, {"Tube", "tube", "Tube or cone"}, {"Torus", "torus", "Torus"},
-                                  {"Grid", "grid", "Flat grid"}, {"Ground Plane", "groundplane", "A floor that is always shown, in the viewport and renders,\nwhichever node is displayed"}, {"Line", "line", "Line"}, {"Circle", "circle", "Circle"}, {"File", "file", "Load an .obj file"}};
+                                  {"Grid", "grid", "Flat grid"}, {"Ground Plane", "groundplane", "A floor that is always shown, in the viewport and renders,\nwhichever node is displayed"}, {"Line", "line", "Line"}, {"Circle", "circle", "Circle"}, {"File", "file", "Load an .obj file"},
+                                  {"Platonic Solids", "platonic", "Tetrahedron, cube, octahedron, icosahedron, dodecahedron"}, {"Curve", "curve", "A polyline through typed points"}};
     static const Tool modify[] = {{"Transform", "xform", "Move, rotate, scale"}, {"Subdivide", "subdivide", "Smooth by subdividing"}, {"PolyExtrude", "polyextrude", "Extrude faces"},
                                   {"Mountain", "mountain", "Noise displacement"}, {"Smooth", "smooth", "Relax points"}, {"Scatter", "scatter", "Scatter points on a surface"},
                                   {"Copy to Points", "copytopoints", "Copy geometry onto points"}, {"Color", "color", "Set color"}, {"Material", "material", "Roughness, metallic, glow"},
                                   {"Material Builder", "materialbuilder", "A shader network (noise, cells, ramps, textures...)\nfor the selected node; double-click it to edit"},
                                   {"Boolean", "boolean", "Union, intersect or subtract two closed meshes\n(wire the second mesh into input B)"}, {"Clip", "clip", "Cut with a plane"},
-                                  {"Merge", "merge", "Combine geometry"}, {"Wrangle", "attribwrangle", "Run VEX-lite code"}};
+                                  {"Merge", "merge", "Combine geometry"}, {"Wrangle", "attribwrangle", "Run VEX-lite code"},
+                                  {"Sweep", "sweep", "Tube or ribbon along the selected curve"}, {"Revolve", "revolve", "Spin the selected profile curve"},
+                                  {"Resample", "resample", "Even spacing along curves"}, {"Mirror", "mirror", "Mirror across a plane"},
+                                  {"Bend", "bend", "Bend, twist or taper"}, {"Match Size", "matchsize", "Center, or sit on the ground"},
+                                  {"Ray", "ray", "Project onto a surface (wire it into input 2)"}, {"Clean", "clean", "Weld and tidy"}};
+    static const Tool attribs[] = {{"Attribute Noise", "attribnoise", "Noise on P, Cd or any attribute"}, {"Attribute Randomize", "attribrandomize", "Random values per point"},
+                                   {"Attribute Promote", "attribpromote", "Point <-> primitive"}, {"Attribute Transfer", "attribtransfer", "Copy from nearby geometry (input 2)"},
+                                   {"Attribute Blur", "attribblur", "Smooth an attribute"}, {"Group Create", "groupcreate", "Named group, usable as @name"},
+                                   {"Connectivity", "connectivity", "Number the pieces"}, {"Measure", "measure", "Area, perimeter, length"},
+                                   {"Sort", "sort", "Reorder points or primitives"}, {"Rest Position", "rest", "Store rest for deforming objects"},
+                                   {"Point Velocity", "pointvelocity", "v from animation"}};
     static const Tool lights[] = {{"Camera", "camera", "New camera from the current view"}, {"Point Light", "pointlight", "Light in all directions from a point"},
                                   {"Spot Light", "spotlight", "Cone of light aimed at the scene"}, {"Area Light", "arealight", "Soft light from a rectangle above the scene"},
                                   {"Distant Light", "distantlight", "Sun-like parallel light"}, {"Environment Light", "envlight", "Light from a sky all around"},
                                   {"Sky Light", "skylight", "Sun plus sky"}, {"Ambient Light", "ambientlight", "Even light from everywhere"}};
     static const char* lightsUnavailable[] = {"Geometry Light", "Volume Light", "GI Light", "Caustic Light", "Portal Light", "Stereo Camera", "VR Camera", "Switcher"};
     static const Tool particles[] = {{"POP Solver", "popsolver", "Particles emitted from the selected node"}, {"Trail", "trail", "Streaks behind particles"}};
+    // with a solver selected, these wire themselves into its Forces input
+    static const Tool forces[] = {{"Gravity", "gravity", "Gravity force (replaces the solver's own gravity)\nSelect a solver first to wire it into its Forces input"},
+                                  {"Wind", "popwind", "Wind with gusts; pulls velocity toward the wind speed"}, {"Drag", "popdrag", "Air resistance"},
+                                  {"Curl Noise", "popcurlnoise", "Swirling turbulence"}, {"Attract", "popattract", "Pull toward a point"},
+                                  {"Vortex", "popvortex", "Spin around an axis (tornadoes, whirlpools)"}};
     static const Tool destruction[] = {{"Voronoi Fracture", "voronoifracture", "Break the selected mesh into pieces"},
                                        {"RBD Solver", "rbdsolver", "Rigid body simulation of the selected pieces (glued until hit)"}};
     static const Tool fluids[] = {{"FLIP Solver", "flipsolver", "Liquid simulation filled from the selected closed mesh"},
@@ -335,6 +382,7 @@ void App::drawShelf() {
     if (ImGui::BeginTabBar("##shelf")) {
         if (ImGui::BeginTabItem("Create")) { tools(create, std::size(create)); ImGui::EndTabItem(); }
         if (ImGui::BeginTabItem("Modify")) { tools(modify, std::size(modify)); ImGui::EndTabItem(); }
+        if (ImGui::BeginTabItem("Attributes")) { tools(attribs, std::size(attribs)); ImGui::EndTabItem(); }
         if (ImGui::BeginTabItem("Lights and Cameras")) {
             tools(lights, std::size(lights));
             ImGui::BeginDisabled();
@@ -343,6 +391,7 @@ void App::drawShelf() {
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem("Particles")) { tools(particles, std::size(particles)); ImGui::EndTabItem(); }
+        if (ImGui::BeginTabItem("Forces")) { tools(forces, std::size(forces)); ImGui::EndTabItem(); }
         if (ImGui::BeginTabItem("Shading")) {
             if (net().owner() && net().owner()->type().name == "materialbuilder") tools(shading, std::size(shading));
             else {

@@ -1,5 +1,6 @@
 // Simulation nodes: POP (particle) solver and Trail.
 #include "Node.h"
+#include "Forces.h"
 #include "Noise.h"
 #include "Ops.h"
 #include <algorithm>
@@ -185,7 +186,9 @@ void cookPopSolver(CookContext& c) {
         const float simTime = float(k - 1) / fps;
 
         // ---- parameters at this frame
-        const Vec3 gravity = c.v("gravity"), wind = c.v("wind");
+        const ForceField forces = solverForces(c, 1, float(k));
+        const Vec3 gravity = forces.hasGravity() ? forces.gravity() : c.v("gravity"), wind = c.v("wind");
+        const bool extraForces = forces.varies();
         const float drag = c.f("drag");
         const float turb = c.f("turb"), turbFreq = c.f("turbfreq"), turbSpeed = c.f("turbspeed");
         const bool ground = c.b("ground");
@@ -252,6 +255,7 @@ void cookPopSolver(CookContext& c) {
                 Vec3 P = g.P[i], v = av->getV(i);
                 Vec3 acc = gravity + (wind - v) * drag;
                 if (turb != 0.f) acc += curlNoise3(P * turbFreq + Vec3(0, t * turbSpeed, 0)) * turb;
+                if (extraForces) acc += forces.accel(P, v, t, false);
                 v += acc * dt;
                 P += v * dt;
                 bool hit = false;
@@ -352,8 +356,8 @@ void registerSimNodes(std::vector<NodeType>& types) {
     {
         NodeType t; t.name = "popsolver"; t.label = "POP Solver"; t.category = "Simulation";
         t.description = "Particle simulation: emits from the input and applies forces and collisions frame by frame.";
-        t.minInputs = 0; t.maxInputs = 1;
-        t.inputLabels = {"Emitter (surface or points; uses N, v, Cd)"};
+        t.minInputs = 0; t.maxInputs = 2;
+        t.inputLabels = {"Emitter (surface or points; uses N, v, Cd)", kForcesInputLabel};
         t.timeDependent = true;
         t.parms = {
             I("startframe", "Start Frame", 1, 1, 240),

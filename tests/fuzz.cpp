@@ -290,6 +290,47 @@ int main(int argc, char** argv) {
         for (const char* hex : regress) run("boolean", fromHex(hex), booleanCase);
         run("boolean", seed, booleanCase);
     }
+    // the Phase 14 SOPs: bytes pick a source, then a chain of nodes with random (and extreme) parameter values
+    {
+        Bytes seed;
+        for (int i = 0; i < 64; ++i) seed.push_back(uint8_t(i * 29 + 3));
+        run("sops", seed, [](const Bytes& b) {
+            size_t pos = 0;
+            auto next = [&]() -> uint32_t { return pos < b.size() ? b[pos++] : 0u; };
+            static const char* sources[] = {"box", "sphere", "grid", "curve", "platonic", "torus", "line"};
+            static const char* chain[] = {"resample", "carve", "sweep", "revolve", "mirror", "bend", "divide", "clean", "matchsize", "ray",
+                                          "attribnoise", "attribrandomize", "attribpromote", "attribtransfer", "attribblur", "connectivity",
+                                          "measure", "sort", "rest", "pointvelocity", "groupcreate"};
+            static const char* strs[] = {"", "P", "Cd", "N", "@P.y > 0", "0-3 7", "*", "1,2,3 4,5,6", "x", "class"};
+            Graph g;
+            Node* cur = g.createNode(sources[next() % 7]);
+            Node* other = g.createNode(sources[next() % 7]);
+            for (int k = 0; k < 3; ++k) {
+                Node* n = g.createNode(chain[next() % 21]);
+                g.connect(cur, n, 0);
+                if (n->type().maxInputs > 1 && next() % 3) g.connect(other, n, 1);
+                for (auto& pm : n->parms()) {
+                    if (next() % 3) continue;
+                    const uint32_t r = next();
+                    if (pm.def->type == ParmType::String) { pm.str = strs[r % 10]; continue; }
+                    for (int c = 0; c < 3; ++c) {
+                        float v = pm.def->min + (pm.def->max - pm.def->min) * float(r % 17) / 16.f;
+                        if (r % 13 == 0) v = 0;
+                        if (r % 29 == 0) v = -v * 3;
+                        pm.val[c] = pm.def->type == ParmType::Menu ? float(r % 7) : v;
+                    }
+                }
+                g.frame = float(1 + next() % 5);
+                g.cook(n);
+                const Geometry& r = n->geometry();
+                for (int v : r.vertices) if (v < 0 || v >= int(r.numPoints())) std::abort();
+                for (auto& p : r.prims) if (p.start < 0 || size_t(p.start + p.count) > r.vertices.size()) std::abort();
+                for (auto& [nm, a] : r.primAttribs) if (a.count() != r.numPrims()) std::abort();
+                for (auto& [nm, a] : r.pointAttribs) if (a.count() != r.numPoints()) std::abort();
+                cur = n;
+            }
+        });
+    }
     // shader networks: bytes pick shading nodes, wiring and parameter values (huge, tiny, NaN-free extremes)
     {
         Bytes seed;

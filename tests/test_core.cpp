@@ -16,6 +16,7 @@
 #include "core/Shader.h"
 #include "core/ImageSequence.h"
 #include "core/Video.h"
+#include "core/Forces.h"
 #include "core/Volume.h"
 #include <chrono>
 #include <cstdio>
@@ -3658,6 +3659,475 @@ TEST(movie_writer) {
         CHECK(!writeMovie(seq, (dir / "bad.mp4").string(), o, nullptr, err) && err.find("16 x 16") != std::string::npos);
     }
     fs::remove_all(dir);
+}
+
+
+// ---------------------------------------------------------------- Phase 14: force nodes and more SOPs
+
+static bool approx(double a, double b, double eps) { return std::fabs(a - b) < eps; }
+
+static double meanY(const Geometry& g) {
+    double s = 0;
+    for (auto& p : g.P) s += p.y;
+    return g.P.empty() ? 0 : s / double(g.P.size());
+}
+
+TEST(force_nodes) {
+    Graph g;
+    Node* grav = g.createNode("gravity");
+    Node* wind = g.createNode("popwind");
+    g.connect(grav, wind, 0);
+    wind->parm("wind")->val[0] = 4; wind->parm("air")->val[0] = 2; wind->parm("noise")->val[0] = 0;
+    Node* vort = g.createNode("popvortex");
+    g.connect(wind, vort, 0);
+    Node* att = g.createNode("popattract");
+    g.connect(vort, att, 0);
+    g.cook(att);
+    CHECK(att->error().empty());
+    ForceField ff = readForces(att->geometry());
+    CHECK(ff.forces.size() == 4);
+    CHECK(ff.hasGravity() && approx(ff.gravity().y, -9.80665f, 1e-4f));
+    CHECK(ff.varies());
+    // wind alone: pulls velocity toward the wind speed at rate air
+    {
+        ForceField w; Force f; f.type = ForceType::Wind; f.dir = Vec3(4, 0, 0); f.air = 2; w.forces.push_back(f);
+        Vec3 a = w.accel(Vec3(0), Vec3(1, 0, 0), 0);
+        CHECK(approx(a.x, 6, 1e-4f) && approx(a.y, 0, 1e-4f));
+        CHECK(length(w.accel(Vec3(0), Vec3(4, 0, 0), 0)) < 1e-4f);
+    }
+    // drag opposes velocity
+    {
+        ForceField d; Force f; f.type = ForceType::Drag; f.air = 0.5f; d.forces.push_back(f);
+        Vec3 a = d.accel(Vec3(3), Vec3(2, -4, 0), 0);
+        CHECK(approx(a.x, -1, 1e-4f) && approx(a.y, 2, 1e-4f));
+    }
+    // attract: points toward the target
+    {
+        ForceField d; Force f; f.type = ForceType::Attract; f.p = Vec3(0, 0, 0); f.strength = 3; d.forces.push_back(f);
+        Vec3 a = d.accel(Vec3(2, 0, 0), Vec3(0), 0);
+        CHECK(a.x < 0 && std::fabs(a.y) < 1e-5f);
+    }
+    // vortex: tangential around the axis (y), so perpendicular to the radius when there's no suction
+    {
+        ForceField d; Force f; f.type = ForceType::Vortex; f.p = Vec3(0); f.dir = Vec3(0, 1, 0); f.strength = 2; f.suction = 0; d.forces.push_back(f);
+        Vec3 a = d.accel(Vec3(1, 0, 0), Vec3(0), 0);
+        CHECK(length(a) > 0.1f && std::fabs(a.x) < 1e-4f);
+        // already spinning at the spin speed: no further push (it orbits rather than being flung out)
+        CHECK(length(d.accel(Vec3(1, 0, 0), a / length(a) * 2.f, 0)) < 1e-4f);
+    }
+    // gravity is excluded on request (solvers apply it themselves)
+    CHECK(approx(readForces(grav->geometry()).accel(Vec3(0), Vec3(0), 0, false).y, 0, 1e-6f));
+    // a non-force input is ignored with a warning, not an error
+    Node* sph = g.createNode("sphere");
+    Node* w2 = g.createNode("popwind");
+    g.connect(sph, w2, 0);
+    g.cook(w2);
+    CHECK(w2->error().empty() && readForces(w2->geometry()).forces.size() == 1);
+}
+
+TEST(force_inputs_on_solvers) {
+    // Gravity (0,0,0) wired into each solver's Forces input stops things falling
+    auto zeroG = [](Graph& g) { Node* gr = g.createNode("gravity"); gr->parm("force")->val[1] = 0; return gr; };
+    {   // particles
+        Graph g;
+        Node* src = g.createNode("sphere");
+        src->parm("t")->val[1] = 3;
+        auto make = [&](bool forces) {
+            Node* p = g.createNode("popsolver");
+            g.connect(src, p, 0);
+            p->parm("emission")->val[0] = 1; p->parm("rate")->val[0] = 100;
+            p->parm("speedn")->val[0] = 0; p->parm("velvar")->val[0] = 0;
+            if (forces) g.connect(zeroG(g), p, 1);
+            g.frame = 24; g.cook(p);
+            CHECK(p->error().empty());
+            return meanY(p->geometry());
+        };
+        double fall = make(false), still = make(true);
+        CHECK(fall < 1.5);
+        CHECK(approx(float(still), 3.f, 0.05f));
+    }
+    {   // particles: wind pushes along +x
+        Graph g;
+        Node* src = g.createNode("sphere");
+        Node* w = g.createNode("popwind");
+        g.connect(zeroG(g), w, 0);
+        w->parm("wind")->val[0] = 5; w->parm("noise")->val[0] = 0;
+        Node* p = g.createNode("popsolver");
+        g.connect(src, p, 0); g.connect(w, p, 1);
+        p->parm("emission")->val[0] = 1; p->parm("rate")->val[0] = 100; p->parm("speedn")->val[0] = 0; p->parm("velvar")->val[0] = 0;
+        g.frame = 24; g.cook(p);
+        double mx = 0;
+        for (auto& q : p->geometry().P) mx += q.x;
+        if (!(mx / double(p->geometry().numPoints()) > 1)) std::printf("  wind mean x %g\n", mx / double(p->geometry().numPoints()));
+        CHECK(mx / double(p->geometry().numPoints()) > 1);
+    }
+    {   // vellum
+        Graph g;
+        Node* gr = g.createNode("grid");
+        gr->parm("sizex")->val[0] = 1; gr->parm("sizey")->val[0] = 1; gr->parm("t")->val[1] = 2;
+        gr->parm("rows")->val[0] = 6; gr->parm("cols")->val[0] = 6;
+        auto make = [&](bool forces) {
+            Node* v = g.createNode("vellumsolver");
+            g.connect(gr, v, 0);
+            if (forces) g.connect(zeroG(g), v, 2);
+            g.frame = 12; g.cook(v);
+            CHECK(v->error().empty());
+            return meanY(v->geometry());
+        };
+        double fall = make(false), still = make(true);
+        CHECK(fall < 1.8);
+        CHECK(approx(float(still), 2.f, 0.02f));
+    }
+    {   // rigid bodies
+        Graph g;
+        Node* box = rbdBox(g, 0.3f, Vec3(0, 2, 0));
+        auto make = [&](bool forces) {
+            Node* r = g.createNode("rbdsolver");
+            g.connect(box, r, 0);
+            if (forces) g.connect(zeroG(g), r, 3);
+            g.frame = 12; g.cook(r);
+            CHECK(r->error().empty());
+            return meanY(r->geometry());
+        };
+        double fall = make(false), still = make(true);
+        CHECK(fall < 1.8);
+        CHECK(approx(float(still), 2.f, 0.02f));
+    }
+    {   // FLIP
+        Graph g;
+        Node* src = g.createNode("box");
+        for (int k = 0; k < 3; ++k) src->parm("size")->val[k] = 0.4f;
+        src->parm("t")->val[1] = 0.6f;
+        auto make = [&](bool forces) {
+            Node* fl = g.createNode("flipsolver");
+            g.connect(src, fl, 0);
+            fl->parm("voxelsize")->val[0] = 0.1f;
+            fl->parm("domaincenter")->val[1] = 0.5f;
+            for (int k = 0; k < 3; ++k) fl->parm("domainsize")->val[k] = 1.2f;
+            if (forces) g.connect(zeroG(g), fl, 2);
+            g.frame = 10; g.cook(fl);
+            CHECK(fl->error().empty());
+            return meanY(fl->geometry());
+        };
+        double fall = make(false), still = make(true);
+        CHECK(fall < 0.45);
+        CHECK(approx(float(still), 0.6f, 0.03f));
+    }
+    {   // Pyro: gravity pointing along +x makes smoke "rise" toward -x
+        Graph g;
+        Node* src = g.createNode("sphere");
+        src->parm("rad")->val[0] = src->parm("rad")->val[1] = src->parm("rad")->val[2] = 0.3f;
+        Node* gr = g.createNode("gravity");
+        gr->parm("force")->val[0] = 9.8f; gr->parm("force")->val[1] = 0;
+        Node* py = g.createNode("pyrosolver");
+        py->parm("voxelsize")->val[0] = 0.12f;
+        g.connect(src, py, 0); g.connect(gr, py, 2);
+        g.frame = 24; g.cook(py);
+        CHECK(py->error().empty());
+        const Volume& v = py->geometry().volumes[0];
+        double sum = 0, cx = 0;
+        for (int k = 0; k < v.nz; ++k)
+            for (int j = 0; j < v.ny; ++j)
+                for (int i = 0; i < v.nx; ++i) {
+                    float d = (*v.density)[size_t(i) + size_t(v.nx) * (size_t(j) + size_t(v.ny) * size_t(k))];
+                    sum += d; cx += double(d) * (v.origin.x + (i + 0.5f) * v.dx);
+                }
+        CHECK(sum > 0 && cx / sum < -0.1);
+    }
+}
+
+static bool closedOutward(const Geometry& g) {
+    // every edge used exactly twice in opposite directions, and positive volume
+    std::map<std::pair<int, int>, int> e;
+    double vol = 0;
+    for (size_t i = 0; i < g.numPrims(); ++i) {
+        const Prim& p = g.prims[i];
+        for (int k = 0; k < p.count; ++k) e[{g.primVertex(int(i), k), g.primVertex(int(i), (k + 1) % p.count)}]++;
+        for (int k = 1; k + 1 < p.count; ++k)
+            vol += dot(g.P[size_t(g.primVertex(int(i), 0))], cross(g.P[size_t(g.primVertex(int(i), k))], g.P[size_t(g.primVertex(int(i), k + 1))])) / 6.0;
+    }
+    for (auto& [k, n] : e) if (n != 1 || !e.count({k.second, k.first})) return false;
+    return vol > 0;
+}
+
+TEST(platonic_curve_resample_carve) {
+    Graph g;
+    Node* pl = g.createNode("platonic");
+    const int pts[] = {4, 8, 6, 12, 20}, faces[] = {4, 6, 8, 20, 12}, sides[] = {3, 4, 3, 3, 5};
+    for (int t = 0; t < 5; ++t) {
+        pl->parm("type")->val[0] = float(t); pl->touch();
+        g.cook(pl);
+        const Geometry& o = pl->geometry();
+        CHECK(o.numPoints() == size_t(pts[t]) && o.numPrims() == size_t(faces[t]));
+        for (auto& p : o.prims) CHECK(p.count == sides[t]);
+        for (auto& p : o.P) CHECK(approx(length(p), 1, 1e-4f));
+        CHECK(closedOutward(o));
+    }
+    Node* cv = g.createNode("curve");
+    cv->parm("coords")->str = "0,0,0  3,0,0  3,4,0";
+    g.cook(cv);
+    CHECK(cv->error().empty() && cv->geometry().numPoints() == 3 && cv->geometry().numPrims() == 1 && !cv->geometry().prims[0].closed);
+    Node* bad = g.createNode("curve");
+    bad->parm("coords")->str = "0 0";
+    g.cook(bad);
+    CHECK(!bad->error().empty());
+    Node* rs = g.createNode("resample");
+    g.connect(cv, rs, 0);
+    rs->parm("length")->val[0] = 0.5f;
+    g.cook(rs);
+    const Geometry& r = rs->geometry();
+    CHECK(r.numPoints() == 15 && r.numPrims() == 1); // total length 7 -> 14 segments
+    for (size_t i = 1; i < r.numPoints(); ++i) CHECK(approx(length(r.P[i] - r.P[i - 1]), 0.5f, 1e-3f) || i == 6 || i == 7);
+    const Attrib* cu = r.findAttrib(AttribClass::Point, "curveu");
+    CHECK(cu && approx(cu->getF(0), 0, 1e-6f) && approx(cu->getF(14), 1, 1e-6f));
+    CHECK(length(r.P[14] - Vec3(3, 4, 0)) < 1e-4f);
+    rs->parm("mode")->val[0] = 1; rs->parm("segments")->val[0] = 7; rs->touch();
+    g.cook(rs);
+    CHECK(rs->geometry().numPoints() == 8);
+    Node* ca = g.createNode("carve");
+    g.connect(cv, ca, 0);
+    ca->parm("first")->val[0] = 0.5f / 7; ca->parm("second")->val[0] = 5.f / 7;
+    g.cook(ca);
+    const Geometry& c = ca->geometry();
+    float len = 0;
+    for (int k = 1; k < c.prims[0].count; ++k) len += length(c.P[size_t(c.primVertex(0, k))] - c.P[size_t(c.primVertex(0, k - 1))]);
+    CHECK(approx(len, 4.5f, 1e-3f));
+    CHECK(length(c.P[size_t(c.primVertex(0, 0))] - Vec3(0.5f, 0, 0)) < 1e-4f);
+    CHECK(length(c.P[size_t(c.primVertex(0, c.prims[0].count - 1))] - Vec3(3, 2, 0)) < 1e-4f);
+}
+
+TEST(sweep_revolve_mirror_bend) {
+    Graph g;
+    Node* cv = g.createNode("curve");
+    cv->parm("coords")->str = "0,0,0  0,1,0  0,2,0  1,3,0";
+    Node* sw = g.createNode("sweep");
+    g.connect(cv, sw, 0);
+    sw->parm("divisions")->val[0] = 8; sw->parm("radius")->val[0] = 0.2f;
+    g.cook(sw);
+    CHECK(sw->error().empty());
+    CHECK(sw->geometry().numPoints() == 32 && sw->geometry().numPrims() == 3 * 8 + 2);
+    // the ring around each backbone point keeps the radius
+    for (size_t k = 0; k < 8; ++k) CHECK(approx(length(sw->geometry().P[8 + k] - Vec3(0, 1, 0)), 0.2f, 1e-4f));
+    CHECK(closedOutward(sw->geometry()));
+    Node* rv = g.createNode("revolve");
+    Node* prof = g.createNode("curve");
+    prof->parm("coords")->str = "0,1,0  1,1,0  1,-1,0  0,-1,0"; // a cylinder with flat ends
+    g.connect(prof, rv, 0);
+    rv->parm("divisions")->val[0] = 16;
+    g.cook(rv);
+    CHECK(rv->error().empty() && rv->geometry().numPoints() == 64 && rv->geometry().numPrims() == 48);
+    Vec3 mn, mx; rv->geometry().bounds(mn, mx);
+    CHECK(approx(mx.x, 1, 1e-4f) && approx(mn.z, -1, 1e-3f));
+    // mirror a box offset in +x: original + copy, mirrored copy closed and outward-facing
+    Node* box = rbdBox(g, 1, Vec3(1, 0, 0));
+    Node* mi = g.createNode("mirror");
+    g.connect(box, mi, 0);
+    g.cook(mi);
+    CHECK(mi->geometry().numPrims() == 12);
+    mi->geometry().bounds(mn, mx);
+    CHECK(approx(mn.x, -1.5f, 1e-4f) && approx(mx.x, 1.5f, 1e-4f));
+    mi->parm("keep")->val[0] = 0; mi->touch();
+    g.cook(mi);
+    CHECK(closedOutward(mi->geometry()));
+    // a mirrored half that touches the plane welds to the original
+    Node* half = rbdBox(g, 1, Vec3(0.5f, 0, 0));
+    Node* m2 = g.createNode("mirror");
+    g.connect(half, m2, 0);
+    g.cook(m2);
+    CHECK(m2->geometry().numPoints() == 12);
+    // bend: a column bent 90 degrees ends up horizontal, keeping its length
+    Node* line = g.createNode("curve");
+    line->parm("coords")->str = "0,0,0  0,0.5,0  0,1,0  0,1.5,0  0,2,0";
+    Node* bd = g.createNode("bend");
+    g.connect(line, bd, 0);
+    g.cook(bd);
+    const Geometry& b = bd->geometry();
+    float L = 0;
+    for (size_t i = 1; i < b.numPoints(); ++i) L += length(b.P[i] - b.P[i - 1]);
+    CHECK(approx(L, 1.987, 0.01)); // four chords of a quarter circle of arc length 2
+    CHECK(approx(b.P[4].x, 4 / kPi, 1e-3f) && approx(b.P[4].y, 4 / kPi, 1e-3f));
+    bd->parm("mode")->val[0] = 2; bd->touch();
+    Node* bx = rbdBox(g, 1, Vec3(0, 0.5f, 0));
+    g.connect(bx, bd, 0);
+    g.cook(bd);
+    bd->geometry().bounds(mn, mx);
+    CHECK(approx(mx.x, 0.5f, 1e-4f)); // the bottom is full size...
+    for (auto& p : bd->geometry().P) if (p.y > 0.99f) CHECK(approx(std::fabs(p.x), 0.25f + 0.0625f, 0.07f));
+    bd->parm("mode")->val[0] = 1; bd->parm("angle")->val[0] = 90; bd->parm("length")->val[0] = 1; bd->touch();
+    g.cook(bd);
+    for (auto& p : bd->geometry().P) CHECK(approx(std::sqrt(p.x * p.x + p.z * p.z), std::sqrt(0.5f), 1e-4f));
+}
+
+TEST(divide_clean_matchsize_ray) {
+    Graph g;
+    Node* L = g.createNode("curve");
+    L->parm("coords")->str = "0,0,0  2,0,0  2,1,0  1,1,0  1,2,0  0,2,0"; // concave L, area 3
+    L->parm("closed")->val[0] = 1;
+    Node* dv = g.createNode("divide");
+    g.connect(L, dv, 0);
+    g.cook(dv);
+    const Geometry& d = dv->geometry();
+    CHECK(d.numPrims() == 4);
+    float area = 0;
+    for (size_t i = 0; i < d.numPrims(); ++i) { CHECK(d.prims[i].count == 3); area += d.primArea(int(i)); }
+    CHECK(approx(area, 3, 1e-4f));
+    // clean: a merged copy of a box fuses into one, a degenerate polygon goes, unused points go
+    Node* b1 = rbdBox(g, 1, Vec3(0));
+    Node* deg = g.createNode("curve");
+    deg->parm("coords")->str = "5,0,0  6,0,0  7,0,0";
+    deg->parm("closed")->val[0] = 1;
+    Node* mg = g.createNode("merge");
+    g.connect(b1, mg, 0); g.connect(deg, mg, 1);
+    Node* cl = g.createNode("clean");
+    g.connect(mg, cl, 0);
+    g.cook(cl);
+    CHECK(cl->geometry().numPrims() == 6 && cl->geometry().numPoints() == 8);
+    // match size: sit a sphere on the ground
+    Node* sp = g.createNode("sphere");
+    sp->parm("t")->val[1] = -3;
+    Node* ms = g.createNode("matchsize");
+    g.connect(sp, ms, 0);
+    g.cook(ms);
+    Vec3 mn, mx; ms->geometry().bounds(mn, mx);
+    CHECK(approx(mn.y, 0, 1e-4f) && approx((mn.x + mx.x) * 0.5f, 0, 1e-4f));
+    ms->parm("scale")->val[0] = 1; ms->touch();
+    g.cook(ms);
+    ms->geometry().bounds(mn, mx);
+    CHECK(approx(mx.y - mn.y, 1, 1e-3f));
+    // ray: drop a grid of points onto a sphere from above
+    Node* pts = g.createNode("grid");
+    pts->parm("sizex")->val[0] = 1; pts->parm("sizey")->val[0] = 1; pts->parm("t")->val[1] = 5;
+    pts->parm("rows")->val[0] = 4; pts->parm("cols")->val[0] = 4;
+    Node* ball = g.createNode("sphere");
+    ball->parm("rows")->val[0] = 40; ball->parm("cols")->val[0] = 80;
+    Node* ry = g.createNode("ray");
+    g.connect(pts, ry, 0); g.connect(ball, ry, 1);
+    g.cook(ry);
+    CHECK(ry->error().empty());
+    for (auto& p : ry->geometry().P) CHECK(approx(length(p), 1, 0.01f) && p.y > 0);
+    const Attrib* hd = ry->geometry().findAttrib(AttribClass::Point, "hitdist");
+    CHECK(hd && hd->getF(0) > 3.5f);
+    // pointing away: everything misses and stays put, with a warning
+    ry->parm("dir")->val[1] = 1; ry->touch();
+    g.cook(ry);
+    CHECK(ry->error().empty() && approx(ry->geometry().P[0].y, 5, 1e-6f));
+}
+
+TEST(attribute_nodes) {
+    Graph g;
+    Node* gr = g.createNode("grid");
+    gr->parm("sizex")->val[0] = 2; gr->parm("sizey")->val[0] = 2; // 10x10 points, 81 quads, area 4
+    // noise on P along the normal moves points only in y
+    Node* an = g.createNode("attribnoise");
+    g.connect(gr, an, 0);
+    g.cook(an);
+    float maxDy = 0;
+    for (size_t i = 0; i < an->geometry().numPoints(); ++i) {
+        CHECK(approx(an->geometry().P[i].x, gr->geometry().P[i].x, 1e-6f));
+        maxDy = std::max(maxDy, std::fabs(an->geometry().P[i].y));
+    }
+    CHECK(maxDy > 0.01f && maxDy <= 0.2f + 1e-4f);
+    // randomize: Cd in [min, max], deterministic, different per point
+    Node* ar = g.createNode("attribrandomize");
+    g.connect(gr, ar, 0);
+    ar->parm("min")->val[0] = 0.25f; ar->parm("max")->val[0] = 0.5f;
+    g.cook(ar);
+    const Attrib* cd = ar->geometry().findAttrib(AttribClass::Point, "Cd");
+    CHECK(cd && cd->tuple == 3);
+    std::set<float> distinct;
+    for (size_t i = 0; i < cd->count(); ++i) { Vec3 v = cd->getV(i); CHECK(v.x >= 0.25f && v.x <= 0.5f && v.y >= 0 && v.y <= 1); distinct.insert(v.x); }
+    CHECK(distinct.size() > 90);
+    // promote point Cd to prims: the average of the corners
+    Node* pr = g.createNode("attribpromote");
+    g.connect(ar, pr, 0);
+    g.cook(pr);
+    const Geometry& pg = pr->geometry();
+    const Attrib* pcd = pg.findAttrib(AttribClass::Prim, "Cd");
+    CHECK(pcd && !pg.findAttrib(AttribClass::Point, "Cd"));
+    Vec3 avg(0);
+    for (int k = 0; k < 4; ++k) avg += cd->getV(size_t(pg.primVertex(0, k))) * 0.25f;
+    CHECK(length(pcd->getV(0) - avg) < 1e-5f);
+    // and back (prims -> points)
+    Node* pb = g.createNode("attribpromote");
+    g.connect(pr, pb, 0);
+    pb->parm("from")->val[0] = 1;
+    g.cook(pb);
+    CHECK(pb->geometry().findAttrib(AttribClass::Point, "Cd") && !pb->geometry().findAttrib(AttribClass::Prim, "Cd"));
+    // blur flattens the random colours toward their mean
+    Node* bl = g.createNode("attribblur");
+    g.connect(ar, bl, 0);
+    bl->parm("iterations")->val[0] = 50;
+    g.cook(bl);
+    auto spread = [](const Attrib* a) { float lo = 9, hi = -9; for (size_t i = 0; i < a->count(); ++i) { lo = std::min(lo, a->getV(i).x); hi = std::max(hi, a->getV(i).x); } return hi - lo; };
+    CHECK(spread(bl->geometry().findAttrib(AttribClass::Point, "Cd")) < spread(cd) * 0.5f);
+    // transfer: colour copied from a red point near one corner only
+    Node* red = g.createNode("curve");
+    red->parm("coords")->str = "1,0,1  1.1,0,1";
+    Node* col = g.createNode("attribrandomize");
+    g.connect(red, col, 0);
+    col->parm("min")->val[0] = 1; col->parm("max")->val[0] = 1;
+    col->parm("min")->val[1] = 0; col->parm("max")->val[1] = 0; col->parm("min")->val[2] = 0; col->parm("max")->val[2] = 0;
+    Node* tr = g.createNode("attribtransfer");
+    g.connect(gr, tr, 0); g.connect(col, tr, 1);
+    g.cook(tr);
+    const Attrib* tcd = tr->geometry().findAttrib(AttribClass::Point, "Cd");
+    CHECK(tcd && approx(tcd->getV(99).x, 1, 1e-5f) && approx(tcd->getV(0).x, 0, 1e-6f));
+    // connectivity on two separate spheres
+    Node* s1 = g.createNode("sphere");
+    Node* s2 = g.createNode("sphere");
+    s2->parm("t")->val[0] = 5;
+    Node* mg = g.createNode("merge");
+    g.connect(s1, mg, 0); g.connect(s2, mg, 1);
+    Node* cn = g.createNode("connectivity");
+    g.connect(mg, cn, 0);
+    g.cook(cn);
+    const Attrib* cls = cn->geometry().findAttrib(AttribClass::Point, "class");
+    CHECK(cls && cls->getF(0) == 0.f && cls->getF(cn->geometry().numPoints() - 1) == 1.f);
+    // measure: the grid's quads add up to its area
+    Node* me = g.createNode("measure");
+    g.connect(gr, me, 0);
+    g.cook(me);
+    const Attrib* ar2 = me->geometry().findAttrib(AttribClass::Prim, "area");
+    float tot = 0;
+    for (size_t i = 0; i < ar2->count(); ++i) tot += ar2->getF(i);
+    CHECK(approx(tot, 4, 1e-4f));
+    // sort by x keeps the mesh identical in shape
+    Node* so = g.createNode("sort");
+    g.connect(gr, so, 0);
+    g.cook(so);
+    const Geometry& sg = so->geometry();
+    for (size_t i = 1; i < sg.numPoints(); ++i) CHECK(sg.P[i].x >= sg.P[i - 1].x);
+    for (size_t i = 0; i < sg.numPrims(); ++i) CHECK(approx(sg.primArea(int(i)), gr->geometry().primArea(int(i)), 1e-6f));
+    so->parm("key")->val[0] = 4; so->parm("class")->val[0] = 1; so->touch();
+    g.cook(so);
+    CHECK(so->geometry().numPrims() == 81);
+    // rest
+    Node* rs = g.createNode("rest");
+    g.connect(an, rs, 0);
+    g.cook(rs);
+    CHECK(length(rs->geometry().findAttrib(AttribClass::Point, "rest")->getV(5) - an->geometry().P[5]) < 1e-6f);
+    // point velocity from an animated transform: 0.1 units per frame in y at 24 fps = 2.4 units/s
+    Node* xf = g.createNode("xform");
+    g.connect(gr, xf, 0);
+    xf->parm("t")->expr[1] = "$F * 0.1";
+    Node* pv = g.createNode("pointvelocity");
+    g.connect(xf, pv, 0);
+    g.frame = 10; g.cook(pv);
+    const Attrib* v = pv->geometry().findAttrib(AttribClass::Point, "v");
+    CHECK(v && approx(v->getV(3).y, 2.4f, 1e-3f) && approx(v->getV(3).x, 0, 1e-5f));
+    // group create, then used as @name in another node's group field
+    Node* gc = g.createNode("groupcreate");
+    g.connect(gr, gc, 0);
+    gc->parm("name")->str = "top";
+    gc->parm("bmin")->val[0] = 0; gc->parm("bmin")->val[2] = -9; gc->parm("bmax")->val[0] = 9; gc->parm("bmax")->val[2] = 9;
+    gc->parm("bmin")->val[1] = -1; gc->parm("bmax")->val[1] = 1;
+    Node* ex = g.createNode("attribnoise");
+    g.connect(gc, ex, 0);
+    ex->parm("group")->str = "@top";
+    g.cook(ex);
+    CHECK(ex->error().empty());
+    for (size_t i = 0; i < ex->geometry().numPoints(); ++i)
+        if (gr->geometry().P[i].x < 0) CHECK(ex->geometry().P[i].y == 0.f);
 }
 
 int main() {

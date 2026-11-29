@@ -1,0 +1,17 @@
+{
+  "display": "tornado",
+  "format": "hd-graph",
+  "fps": 24,
+  "frame": 1,
+  "nodes": [
+    {"inputs": [], "name": "emitter", "parms": {"divs": 48, "rad": 2.5}, "type": "circle", "x": 0, "y": 0},
+    {"inputs": [], "name": "lift", "parms": {"force": [0, 1.5, 0]}, "type": "gravity", "x": 260, "y": -140},
+    {"inputs": ["lift"], "name": "spin", "parms": {"strength": 5, "suction": 0.8, "air": 1.5, "radius": 1.5, "falloff": 0}, "type": "popvortex", "x": 260, "y": -70},
+    {"inputs": ["spin"], "name": "turbulence", "parms": {"amp": 2.5, "freq": 0.7, "speed": 0.6}, "type": "popcurlnoise", "x": 260, "y": 0},
+    {"inputs": ["turbulence"], "name": "air", "parms": {"air": 0.6}, "type": "popdrag", "x": 260, "y": 70},
+    {"inputs": ["emitter", "air"], "name": "tornado",
+     "parms": {"rate": 5000, "life": 4, "lifevar": 0.3, "speedn": 0, "velvar": 0.3, "drag": 0, "ground": 0,
+               "color": [0.75, 0.6, 0.45], "color2": [0.35, 0.3, 0.28]},
+     "type": "popsolver", "x": 0, "y": 140}
+  ]
+}

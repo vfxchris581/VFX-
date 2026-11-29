@@ -1,5 +1,6 @@
 // Volume nodes: Pyro Solver (smoke / fire on a staggered MAC grid) and Fog Volume.
 #include "Node.h"
+#include "Forces.h"
 #include "Noise.h"
 #include "Volume.h"
 #include <algorithm>
@@ -44,6 +45,8 @@ struct StepParms {
     float dt = 1.f / 24.f, time = 0;
     float buoyancy = 4, weight = 0.5f;
     Vec3 wind{0, 0, 0};
+    Vec3 up{0, 1, 0};                   // buoyancy direction (against a Gravity force)
+    const ForceField* forces = nullptr; // extra forces (Forces input), where there is smoke or heat
     float dissipation = 0.3f, cooling = 0.9f;
     float vorticity = 3, turb = 1, turbFreq = 1.2f, turbSpeed = 0.5f;
     bool ground = true;
@@ -167,10 +170,11 @@ struct PyroSim {
                 for (int j = 0; j < ny; ++j)
                     for (int i = 0; i < nx; ++i) {
                         size_t c = C(i, j, k);
-                        Vec3 f(0, s.buoyancy * t[c] - s.weight * d[c], 0);
+                        Vec3 f = s.up * (s.buoyancy * t[c] - s.weight * d[c]);
                         float presence = std::min(1.f, std::max(d[c], t[c]) * 3.f);
                         if (presence > 0.01f) {
                             f += s.wind * presence;
+                            if (s.forces) f += s.forces->accel(origin + Vec3(i + 0.5f, j + 0.5f, k + 0.5f) * dx, Vec3(0), s.time, false) * presence;
                             if (s.turb > 0) {
                                 Vec3 pw = origin + Vec3(i + 0.5f, j + 0.5f, k + 0.5f) * dx;
                                 f += curlNoise3(pw * s.turbFreq + Vec3(0, s.time * s.turbSpeed, 0)) * (s.turb * presence);
@@ -406,6 +410,9 @@ void cookPyro(CookContext& c) {
             const int emitEnd = c.i("emitend");
             s.emit = emitEnd <= 0 || k <= emitEnd;
             s.srcDensity = c.f("sourcedensity"); s.srcTemp = c.f("sourcetemp"); s.srcVel = c.v("sourcevel");
+            const ForceField forces = solverForces(c, 2, float(k));
+            if (forces.hasGravity() && length(forces.gravity()) > 1e-6f) s.up = -normalize(forces.gravity());
+            s.forces = forces.varies() ? &forces : nullptr;
             for (int ss = 0; ss < substeps; ++ss) {
                 s.time = (float(k - 1) + float(ss) / float(substeps)) / fps;
                 st.sim.step(s);
@@ -445,8 +452,8 @@ void registerVolumeNodes(std::vector<NodeType>& types) {
     {
         NodeType t; t.name = "pyrosolver"; t.label = "Pyro Solver"; t.category = "Simulation";
         t.description = "Smoke and fire simulation. Input 1 is the source shape, input 2 an optional collider.";
-        t.minInputs = 1; t.maxInputs = 2;
-        t.inputLabels = {"Source (closed mesh, or points)", "Collider (closed mesh)"};
+        t.minInputs = 1; t.maxInputs = 3;
+        t.inputLabels = {"Source (closed mesh, or points)", "Collider (closed mesh)", kForcesInputLabel};
         t.timeDependent = true;
         t.parms = {
             I("startframe", "Start Frame", 1, 1, 240),

@@ -20,6 +20,7 @@
 //   * Every simulated frame is cached; scrubbing back is instant and edits re-simulate.
 #include "Fracture.h"
 #include "Node.h"
+#include "Forces.h"
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -322,6 +323,8 @@ struct Contact {
 
 struct SimParams {
     Vec3 gravity;
+    const ForceField* forces = nullptr; // extra forces (Forces input), at each body's centre of mass
+    float time = 0;
     float dt;
     int iterations;
     float restitution, friction;
@@ -348,6 +351,7 @@ bool substep(const RbdState& st, SimFrame& fr, const SimParams& sp, std::vector<
     for (auto& b : bodies) {
         if (b.isStatic || b.sleeping) continue;
         b.v += sp.gravity * dt;
+        if (sp.forces) b.v += sp.forces->accel(b.x, b.v, sp.time, false) * dt;
         b.v *= std::max(0.f, 1.f - sp.linDamp * dt);
         b.w *= std::max(0.f, 1.f - sp.angDamp * dt);
     }
@@ -974,7 +978,9 @@ void cookRbd(CookContext& c) {
         SimParams sp;
         const int subs = std::clamp(c.i("substeps"), 1, 100);
         sp.dt = 1.f / (c.fps() * float(subs));
-        sp.gravity = c.v("gravity");
+        const ForceField forces = solverForces(c, 3, float(k));
+        sp.gravity = forces.hasGravity() ? forces.gravity() : c.v("gravity");
+        sp.forces = forces.varies() ? &forces : nullptr;
         sp.iterations = std::clamp(c.i("iterations"), 1, 200);
         sp.restitution = std::clamp(c.f("bounce"), 0.f, 1.f);
         sp.friction = std::max(0.f, c.f("friction"));
@@ -987,6 +993,7 @@ void cookRbd(CookContext& c) {
         sp.angDamp = std::max(0.f, c.f("angdamp"));
         sp.sleep = c.b("sleep");
         for (int s = 0; s < subs; ++s) {
+            sp.time = (float(k - 1) + float(s) / float(subs)) / c.fps();
             if (substep(st, cur, sp, contacts)) {
                 std::vector<Body> prev = cur.bodies;
                 cur.bodies = buildBodies(st, cur.bondAlive, &prev, Vec3(0), Vec3(0));
@@ -1177,9 +1184,9 @@ void registerDestructionNodes(std::vector<NodeType>& types) {
     {
         NodeType t; t.name = "rbdsolver"; t.label = "RBD Solver"; t.category = "Destruction";
         t.description = "Rigid body dynamics: pieces collide, bounce and pile up. Touching pieces are glued and break apart on impact.";
-        t.minInputs = 1; t.maxInputs = 3;
+        t.minInputs = 1; t.maxInputs = 4;
         t.inputLabels = {"Pieces (each connected part or packed prim; point v and active are read)", "Static collider (optional)",
-                         "Constraints (optional): 2-point lines with a point 'piece' attribute (-1 = world)"};
+                         "Constraints (optional): 2-point lines with a point 'piece' attribute (-1 = world)", kForcesInputLabel};
         t.timeDependent = true;
         t.parms = {
             I("startframe", "Start Frame", 1, 1, 240),

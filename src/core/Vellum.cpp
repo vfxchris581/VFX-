@@ -12,6 +12,7 @@
 // XPBD with many small substeps makes stiffness independent of the step size.
 #include "Fracture.h"
 #include "Node.h"
+#include "Forces.h"
 #include "Ops.h"
 #include "Volume.h"
 #include <algorithm>
@@ -113,6 +114,8 @@ struct Collider {
 };
 
 struct SimParams {
+    const ForceField* forces = nullptr; // extra forces (Forces input)
+    float time = 0;
     float dt;
     int iterations;
     Vec3 gravity, wind;
@@ -326,6 +329,7 @@ void substep(std::vector<Vec3>& x, std::vector<Vec3>& v, const VellumSetup& su, 
     for (size_t i = 0; i < n; ++i) {
         if (su.invMass[i] == 0) continue;
         Vec3 f = sp.gravity + (sp.wind - v[i]) * sp.drag;
+        if (sp.forces) f += sp.forces->accel(x[i], v[i], sp.time, false);
         v[i] += f * dt;
         x[i] += v[i] * dt;
     }
@@ -531,6 +535,7 @@ void cookVellum(CookContext& c) {
         Geometry cg;
         if (c.inputAtFrame(1, float(have), cg)) col.build(cg);
     }
+    ForceField vellumForces;
     for (int k = have + 1; k <= frame; ++k) {
         c.setEvalFrame(float(k));
         SimParams sp;
@@ -540,6 +545,9 @@ void cookVellum(CookContext& c) {
         sp.gravity = c.v("gravity");
         sp.wind = c.v("wind");
         sp.drag = std::max(0.f, c.f("drag"));
+        vellumForces = solverForces(c, 2, float(k));
+        if (vellumForces.hasGravity()) sp.gravity = vellumForces.gravity();
+        sp.forces = vellumForces.varies() ? &vellumForces : nullptr;
         sp.damping = std::max(0.f, c.f("damping"));
         sp.pressure = c.b("pressureon") ? std::max(0.f, c.f("pressure")) : 0.f;
         sp.pressureCompliance = 1.f / std::max(1e-6f, c.f("pressurestiff"));
@@ -569,6 +577,7 @@ void cookVellum(CookContext& c) {
                 float u = float(s + 1) / float(subs);
                 for (size_t i = 0; i < pinT.size(); ++i) pinT[i] = lerp(pinA[i], pinB[i], u);
             }
+            sp.time = (float(k - 1) + float(s) / float(subs)) / c.fps();
             substep(cur.P, cur.V, st.setup, sp, col, pins ? &pinT : nullptr);
         }
         st.frames[k] = cur;
@@ -590,8 +599,8 @@ void cookVellum(CookContext& c) {
 void registerVellumNodes(std::vector<NodeType>& types) {
     NodeType t; t.name = "vellumsolver"; t.label = "Vellum Solver"; t.category = "Vellum";
     t.description = "Cloth (polygons), ropes and hair (curves) and pressurized soft bodies (closed meshes), with pins and collisions.";
-    t.minInputs = 1; t.maxInputs = 2;
-    t.inputLabels = {"Cloth / curves (point pin attribute)", "Collider (each part as its convex hull; may be animated)"};
+    t.minInputs = 1; t.maxInputs = 3;
+    t.inputLabels = {"Cloth / curves (point pin attribute)", "Collider (each part as its convex hull; may be animated)", kForcesInputLabel};
     t.timeDependent = true;
     t.parms = {
         I("startframe", "Start Frame", 1, 1, 240),

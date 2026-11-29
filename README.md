@@ -11,17 +11,17 @@ So far it has the **procedural core** (geometry engine, node graph, a VEX-like s
 ## Features
 
 - **Network editor.** Nodes flow top to bottom as in Houdini. Press **Tab** (or right-click) to open a searchable node menu. Drag from an output to an input to connect; drag a wire onto empty space to add a node that's already connected. The **blue flag** sets the display node and the **yellow flag** bypasses a node. Also: box select, duplicate, rename, error badges and per-node cook stats.
-- **104 node types**:
-  - Generators: Box, Sphere, Grid, Tube, Torus, Circle, Line, File (OBJ)
-  - Modifiers: Transform, Merge, Subdivide (Catmull-Clark), PolyExtrude, **Boolean** (union, intersect, subtract, shatter), Clip, Fuse, Facet, Reverse, Blast, PolyWire
-  - Deformers: Mountain (fractal noise), Smooth, Peak, Point Jitter
+- **133 node types**:
+  - Generators: Box, Sphere, Grid, Tube, Torus, Circle, Line, **Platonic Solids**, **Curve**, File (OBJ)
+  - Modifiers: Transform, Merge, Subdivide (Catmull-Clark), PolyExtrude, **Boolean** (union, intersect, subtract, shatter), Clip, Fuse, Facet, Reverse, Blast, PolyWire, **Sweep**, **Revolve**, **Resample**, **Carve**, **Mirror**, **Divide** (triangulate), **Clean**, **Match Size**, **Ray** (project onto a surface)
+  - Deformers: Mountain (fractal noise), Smooth, Peak, Point Jitter, **Bend** (bend, twist, taper)
   - Scene: **Ground Plane** (a checker floor that is always shown in the viewport and renders, whichever node is displayed; Create shelf)
   - Points: Scatter (area weighted), Copy to Points (orients to `N`/`up`, scales by `pscale`/`scale`, transfers `Cd`, optional Pack and Instance), Pack, Unpack
-  - Attributes: Attribute Wrangle, Attribute Create, Color, Normal, Material, **Material Builder**, UV Project
+  - Attributes: Attribute Wrangle, Attribute Create, **Attribute Noise**, **Attribute Randomize**, **Attribute Promote**, **Attribute Transfer**, **Attribute Blur**, **Group Create**, **Connectivity**, **Measure**, **Sort**, **Rest Position**, **Point Velocity**, Color, Normal, Material, **Material Builder**, UV Project
   - Shading (inside a Material Builder): Shader Output, Global Variables, Time, Constant Color/Float, Bind Attribute, Math, Function, Mix, Fit Range, Clamp, Smooth Step, Noise, Voronoi, Checker, Color Ramp, Texture, Combine XYZ, Separate, Random, Wave
   - Utility: Null, Switch, Subnetwork, Subnet Input, Output, Time Shift
   - Lights and Cameras: Camera, Point Light, Spot Light, Area Light, Distant Light, Environment Light
-  - Simulation: POP Solver, Trail, Pyro Solver
+  - Simulation: POP Solver, Trail, Pyro Solver, and the forces **Gravity**, **Wind**, **Drag**, **Curl Noise**, **Attract** and **Vortex**, which chain together into the **Forces** input of the POP, Vellum, RBD, FLIP, Whitewater and Pyro solvers
   - Destruction: Voronoi Fracture, RBD Solver, RBD Constraints
   - Fluids: FLIP Solver, Whitewater Solver, Particle Fluid Surface, Ocean
   - Vellum: Vellum Solver
@@ -205,7 +205,7 @@ Main calls: `hd.node(name)`, `hd.nodes()`, `hd.createNode(type, name)`, `hd.node
 
 ## Examples
 
-`examples/` contains `terrain`, `ripples` (animated), `city`, `sculpt`, `molecule`, the keyframed `bounce`, the particle scenes `sparks` and `vortex`, the pyro scenes `smoke` and `fire`, `destruction` (a ball breaking a wall), `dambreak` (FLIP), `cloth` (Vellum), `ocean`, and `materials` (glass, gold, wax and a textured box under an HDRI; textures in `examples/assets`), `rig` (a skinned arm following an IK target), `mocap` (a BVH clip) and `comp` (a render graded, glowed and defocused over a background), `forest` (12,000 packed trees), `wreckingball` (RBD constraints) `shaders` (marble, wood, rust, tiles and lava built as shader networks) and `boolean` (a die and a machined bracket). `examples/scripts` has Python scripts. Press Play for the simulations. The same scenes are available inside the app under **File → Open Example**.
+`examples/` contains `terrain`, `ripples` (animated), `city`, `sculpt`, `molecule`, the keyframed `bounce`, the particle scenes `sparks` and `vortex`, the pyro scenes `smoke` and `fire`, `destruction` (a ball breaking a wall), `dambreak` (FLIP), `cloth` (Vellum), `ocean`, and `materials` (glass, gold, wax and a textured box under an HDRI; textures in `examples/assets`), `rig` (a skinned arm following an IK target), `mocap` (a BVH clip) and `comp` (a render graded, glowed and defocused over a background), `forest` (12,000 packed trees), `wreckingball` (RBD constraints) `shaders` (marble, wood, rust, tiles and lava built as shader networks) `boolean` (a die and a machined bracket), `forces` (a dust devil made from Gravity, Vortex, Curl Noise and Drag forces) and `modeling` (a revolved vase, a swept and bent pipe and a dodecahedron). `examples/scripts` has Python scripts. Press Play for the simulations. The same scenes are available inside the app under **File → Open Example**.
 
 ## Command line (`hdc`)
 
@@ -249,7 +249,7 @@ A node recooks only when its parameters, inputs or bypass state change, or when 
 
 ## Roadmap
 
-1. ~~Particles / POP solver~~ — done. Next for particles: collisions against arbitrary meshes, particle-to-particle forces.
+1. ~~Particles / POP solver~~ — done; force nodes (Phase 14) plug into every solver. Next for particles: collisions against arbitrary meshes, particle-to-particle forces.
 2. ~~Smoke and fire~~ — done (dense grids). Next for volumes: sparse grids, volume wrangle, convert volumes to and from meshes.
 3. ~~Packed primitives and instancing~~ — done (Phase 9): Pack/Unpack, instanced Copy to Points, two-level BVH in the path tracer, GPU instancing in the viewport. Next: USD point instancers, instance motion blur.
 6. ~~Fracturing and rigid bodies~~ and ~~constraints and packed pieces (Phase 10)~~ — done. Next: cone-twist and joint limits, concave collision via convex decomposition, debris particles from breaking pieces.

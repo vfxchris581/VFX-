@@ -14,6 +14,7 @@
 //    velocity and ages; it disappears when its life runs out).
 // The input is the FLIP particles (P and v), read at every simulated frame.
 #include "Node.h"
+#include "Forces.h"
 #include "Volume.h"
 #include <algorithm>
 #include <cmath>
@@ -100,6 +101,7 @@ struct WhiteParams {
     float kTa = 200, kWc = 200;
     float life = 2, lifeVar = 0.5f;
     Vec3 gravity{0, -9.81f, 0};
+    const ForceField* forces = nullptr; // extra forces on spray (Forces input)
     float sprayDrag = 0.2f, buoyancy = 2, bubbleDrag = 0.5f;
     float sprayFrac = 0.1f, bubbleFrac = 0.75f;
     size_t maxPts = 300000;
@@ -156,7 +158,9 @@ void stepWhitewater(WhiteFrame& w, const std::vector<Vec3>& fp, const std::vecto
                 const float frac = float(cnt) / interior;
                 if (frac < prm.sprayFrac) {
                     w.type[i] = kSpray;
-                    w.V[i] = (w.V[i] + prm.gravity * sdt) * std::max(0.f, 1.f - prm.sprayDrag * sdt);
+                    Vec3 acc = prm.gravity;
+                    if (prm.forces) acc += prm.forces->accel(w.P[i], w.V[i], float(frame - 1) / std::max(1e-3f, 1.f / prm.dt), false);
+                    w.V[i] = (w.V[i] + acc * sdt) * std::max(0.f, 1.f - prm.sprayDrag * sdt);
                     w.P[i] += w.V[i] * sdt;
                 } else if (frac > prm.bubbleFrac) {
                     w.type[i] = kBubble;
@@ -338,6 +342,9 @@ void cookWhitewater(CookContext& c) {
         const Attrib* va = fluid.findAttrib(AttribClass::Point, "v");
         std::vector<Vec3> fv(fluid.numPoints(), Vec3(0));
         if (va && va->tuple == 3) for (size_t i = 0; i < fv.size(); ++i) fv[i] = va->getV(i);
+        const ForceField forces = solverForces(c, 1, float(k));
+        prm.gravity = forces.hasGravity() ? forces.gravity() : c.v("gravity");
+        prm.forces = forces.varies() ? &forces : nullptr;
         stepWhitewater(cur, fluid.P, fv, prm, k);
         auto old = st.frames.find(k);
         if (old != st.frames.end()) st.total -= old->second.P.size();
@@ -365,8 +372,8 @@ void cookWhitewater(CookContext& c) {
 void registerWhitewaterNodes(std::vector<NodeType>& types) {
     NodeType t; t.name = "whitewater"; t.label = "Whitewater Solver"; t.category = "Fluids";
     t.description = "Spray, foam and bubbles generated from a FLIP simulation (trapped air, wave crests, kinetic energy).";
-    t.minInputs = 1; t.maxInputs = 1;
-    t.inputLabels = {"FLIP particles (P and v)"};
+    t.minInputs = 1; t.maxInputs = 2;
+    t.inputLabels = {"FLIP particles (P and v)", kForcesInputLabel};
     t.timeDependent = true;
     t.parms = {
         I("startframe", "Start Frame", 1, 1, 240),

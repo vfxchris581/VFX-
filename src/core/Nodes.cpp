@@ -21,6 +21,8 @@ namespace python { void registerNodes(std::vector<NodeType>& types); } // Python
 void registerShadingNodes(std::vector<NodeType>& types);     // Shading.cpp
 void registerShaderNodes(std::vector<NodeType>& types);      // Shader.cpp
 void registerModelingNodes(std::vector<NodeType>& types);    // Boolean.cpp
+void registerForceNodes(std::vector<NodeType>& types);       // Forces.cpp
+void registerMoreNodes(std::vector<NodeType>& types);        // MoreNodes.cpp
 void registerRiggingNodes(std::vector<NodeType>& types);     // Rigging.cpp
 void registerCompositingNodes(std::vector<NodeType>& types); // Compositing.cpp
 namespace {
@@ -1127,6 +1129,8 @@ std::vector<NodeType> buildTypes() {
     registerShadingNodes(types);
     registerShaderNodes(types);
     registerModelingNodes(types);
+    registerForceNodes(types);
+    registerMoreNodes(types);
     registerRiggingNodes(types);
     registerCompositingNodes(types);
     return types;

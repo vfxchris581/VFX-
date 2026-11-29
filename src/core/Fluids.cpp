@@ -16,6 +16,7 @@
 //   is sampled into Gerstner waves: horizontal choppiness, analytic normals and a Jacobian foam mask.
 #include "Fluids.h"
 #include "Node.h"
+#include "Forces.h"
 #include "Volume.h"
 #include <algorithm>
 #include <atomic>
@@ -241,6 +242,8 @@ void extrapolate(std::vector<float>& f, std::vector<char>& valid, int sx, int sy
 
 struct FlipParams {
     Vec3 gravity;
+    const ForceField* forces = nullptr; // extra forces (Forces input), applied on the grid faces
+    float time = 0;               // seconds at the start of the frame
     float flip;          // 0 = PIC, 1 = FLIP
     float viscosity;     // m^2/s
     float cfl;
@@ -291,6 +294,27 @@ FlipStats flipFrame(MacGrid& g, std::vector<Vec3>& P, std::vector<Vec3>& Vp, flo
         for (size_t i = 0; i < g.u.size(); ++i) g.u[i] += fp.gravity.x * dt;
         for (size_t i = 0; i < g.v.size(); ++i) g.v[i] += fp.gravity.y * dt;
         for (size_t i = 0; i < g.w.size(); ++i) g.w[i] += fp.gravity.z * dt;
+        if (fp.forces) {
+            // each face gets its own component; the forces here are linear in velocity per component,
+            // so the face's own velocity component is enough
+            const float tnow = fp.time + t;
+            auto faces = [&](std::vector<float>& f, int sx, int sy, int sz, Vec3 off, int comp) {
+                parallelFor(sz, [&](int k0, int k1) {
+                    for (int k = k0; k < k1; ++k)
+                        for (int j = 0; j < sy; ++j)
+                            for (int i = 0; i < sx; ++i) {
+                                size_t id = size_t(i) + size_t(sx) * (size_t(j) + size_t(sy) * size_t(k));
+                                Vec3 p = g.origin + (Vec3(float(i), float(j), float(k)) + off) * dx;
+                                Vec3 v(0);
+                                v[comp] = f[id];
+                                f[id] += fp.forces->accel(p, v, tnow, false)[comp] * dt;
+                            }
+                });
+            };
+            faces(g.u, g.nx + 1, g.ny, g.nz, Vec3(0, 0.5f, 0.5f), 0);
+            faces(g.v, g.nx, g.ny + 1, g.nz, Vec3(0.5f, 0, 0.5f), 1);
+            faces(g.w, g.nx, g.ny, g.nz + 1, Vec3(0.5f, 0.5f, 0), 2);
+        }
 
         // faces between two non-fluid cells carry no meaning; faces touching a solid are walls
         auto enforceSolids = [&]() {
@@ -621,7 +645,10 @@ void cookFlip(CookContext& c) {
         // ---- simulate this frame (the start frame is the initial state)
         if (k > start) {
             FlipParams fp;
-            fp.gravity = c.v("gravity");
+            const ForceField forces = solverForces(c, 2, float(k));
+            fp.gravity = forces.hasGravity() ? forces.gravity() : c.v("gravity");
+            fp.forces = forces.varies() ? &forces : nullptr;
+            fp.time = float(k - 1) / c.fps();
             fp.flip = c.f("flipratio");
             fp.viscosity = std::max(0.f, c.f("viscosity"));
             fp.cfl = std::clamp(c.f("cfl"), 0.2f, 10.f);
@@ -913,7 +940,8 @@ void cookOcean(CookContext& c) {
 float flipTestStep(std::vector<Vec3>& P, std::vector<Vec3>& V, Vec3 origin, int n, float dx, float dt, Vec3 gravity, int* substeps) {
     MacGrid g;
     g.init(n, n, n, origin, dx);
-    FlipParams fp{gravity, 0.95f, 0, 1.5f, 20, false, 0.f};
+    FlipParams fp;
+    fp.gravity = gravity; fp.flip = 0.95f; fp.viscosity = 0; fp.cfl = 1.5f; fp.maxSubsteps = 20; fp.openTop = false; fp.volumeCorrection = 0;
     FlipStats s = flipFrame(g, P, V, dt, fp);
     if (substeps) *substeps = s.substeps;
     return s.maxDiv;
@@ -923,8 +951,8 @@ void registerFluidNodes(std::vector<NodeType>& types) {
     {
         NodeType t; t.name = "flipsolver"; t.label = "FLIP Solver"; t.category = "Fluids";
         t.description = "Liquid simulation: fills the source with particles and moves them as an incompressible fluid inside a container.";
-        t.minInputs = 1; t.maxInputs = 2;
-        t.inputLabels = {"Fluid source (closed mesh)", "Collider (closed mesh, static)"};
+        t.minInputs = 1; t.maxInputs = 3;
+        t.inputLabels = {"Fluid source (closed mesh)", "Collider (closed mesh, static)", kForcesInputLabel};
         t.timeDependent = true;
         t.parms = {
             I("startframe", "Start Frame", 1, 1, 240),

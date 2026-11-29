@@ -5,7 +5,13 @@ what works, what is partial and what is planned.
 
 ## 0.7.0
 
-Phases 8 to 13: installers and releases, packed primitives and instancing, rigid-body constraints, Python scripting, node-based shaders, modelling tools, plus new simulation and viewport features.
+Phases 8 to 14: installers and releases, packed primitives and instancing, rigid-body constraints, Python scripting, node-based shaders, modelling tools, force nodes and more SOPs, plus new simulation and viewport features.
+
+### Force nodes and more SOPs (Phase 14)
+
+- Force nodes: **Gravity**, **Wind**, **Drag**, **Curl Noise**, **Attract** and **Vortex**. Chain them together and wire them into the new **Forces** input of the POP, Vellum, RBD, FLIP, Whitewater and Pyro solvers. A Gravity force replaces the solver's own gravity (in Pyro it sets which way is "up"). New **Forces** shelf tab: with a solver selected, a force tool wires itself into that solver's Forces input.
+- 23 more SOPs. Geometry: Platonic Solids, Curve, Resample, Carve, Sweep, Revolve, Mirror, Bend (bend, twist, taper), Divide, Clean, Match Size, Ray. Attributes: Attribute Noise, Attribute Randomize, Attribute Promote, Attribute Transfer, Attribute Blur, Group Create, Connectivity, Measure, Sort, Rest Position, Point Velocity. New **Attributes** shelf tab; the Create and Modify tabs have the new geometry tools.
+- New examples: `forces.hdg` (a dust devil) and `modeling.hdg` (a revolved vase, a swept and bent pipe, a dodecahedron).
 
 ### Sequence Player
 

@@ -195,6 +195,25 @@ int main(int argc, char** argv) {
         if (app.renderer.stats().triangles < before->geometry().numPrims() + 1000) { std::printf("FAIL ground plane not drawn\n"); ++failures; }
         save("ground_plane");
     }
+    // Forces shelf: with a solver selected, force tools wire into its Forces input, each after the last
+    {
+        app.newScene(false);
+        app.shelfTool("sphere"); runFrame();
+        app.shelfTool("popsolver"); runFrame();
+        hd::Node* pop = app.current();
+        app.shelfTool("gravity"); runFrame();
+        app.shelfTool("popwind"); runFrame();
+        app.shelfTool("popdrag");
+        for (int i = 0; i < 3; ++i) runFrame();
+        hd::Node* in1 = pop && pop->inputs.size() > 1 ? pop->inputs[1] : nullptr;
+        bool ok = in1 && in1->type().name == "popdrag" && in1->inputs[0] && in1->inputs[0]->type().name == "popwind" &&
+                  in1->inputs[0]->inputs[0] && in1->inputs[0]->inputs[0]->type().name == "gravity";
+        if (!ok) { std::printf("FAIL forces shelf wiring\n"); ++failures; }
+        app.graph.frame = 12; app.graph.cook(pop);
+        if (!pop || !pop->error().empty() || pop->geometry().numPoints() == 0) { std::printf("FAIL solver with forces\n"); ++failures; }
+        app.graph.frame = 1;
+        save("forces_shelf");
+    }
     // Material Builder: diving in shows the shader network while the viewport keeps showing the scene,
     // and the Shading shelf adds pattern nodes into the network
     {

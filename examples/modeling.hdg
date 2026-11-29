@@ -1,0 +1,22 @@
+{
+  "display": "OUT",
+  "format": "hd-graph",
+  "fps": 24,
+  "frame": 1,
+  "nodes": [
+    {"inputs": [], "name": "profile", "parms": {"coords": "0,0,0  0.55,0,0  0.75,0.35,0  0.5,1.0,0  0.28,1.4,0  0.35,1.7,0"}, "type": "curve", "x": 0, "y": 0},
+    {"inputs": ["profile"], "name": "smooth_profile", "parms": {"mode": 1, "segments": 40}, "type": "resample", "x": 0, "y": 70},
+    {"inputs": ["smooth_profile"], "name": "vase", "parms": {"divisions": 48}, "type": "revolve", "x": 0, "y": 140},
+    {"inputs": ["vase"], "name": "terracotta", "parms": {"color": [0.72, 0.36, 0.2]}, "type": "color", "x": 0, "y": 210},
+    {"inputs": ["terracotta"], "name": "glaze", "parms": {"name": "Cd", "op": 2, "amp": 0.6, "freq": [4, 4, 4], "type": 1, "alongn": 0}, "type": "attribnoise", "x": 0, "y": 280},
+    {"inputs": [], "name": "path", "parms": {"coords": "1.5,0.1,0  1.5,1,0  1.5,2,0  1.5,3,0"}, "type": "curve", "x": 260, "y": 0},
+    {"inputs": ["path"], "name": "dense", "parms": {"length": 0.05}, "type": "resample", "x": 260, "y": 70},
+    {"inputs": ["dense"], "name": "coil", "parms": {"mode": 0, "origin": [1.5, 0.1, 0], "dir": [0, 1, 0], "length": 2.9, "up": [-1, 0, 0], "angle": 200}, "type": "bend", "x": 260, "y": 140},
+    {"inputs": ["coil"], "name": "tube", "parms": {"radius": 0.12, "divisions": 16, "twist": 0}, "type": "sweep", "x": 260, "y": 210},
+    {"inputs": ["tube"], "name": "pipe", "parms": {"color": [0.85, 0.8, 0.7]}, "type": "color", "x": 260, "y": 280},
+    {"inputs": [], "name": "gem", "parms": {"type": 4, "radius": 0.5}, "type": "platonic", "x": 520, "y": 0},
+    {"inputs": ["gem"], "name": "on_ground", "parms": {"t": [-1.6, 0.5, 0.4]}, "type": "matchsize", "x": 520, "y": 70},
+    {"inputs": ["on_ground"], "name": "facets", "parms": {"min": [0.2, 0.3, 0.8], "max": [0.4, 0.8, 1]}, "type": "attribrandomize", "x": 520, "y": 140},
+    {"inputs": ["glaze", "pipe", "facets"], "name": "OUT", "parms": {}, "type": "merge", "x": 260, "y": 370}
+  ]
+}
